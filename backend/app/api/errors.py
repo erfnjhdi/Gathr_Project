@@ -25,6 +25,27 @@ class ProblemType(str, Enum):
     not_implemented = "not_implemented"
 
 
+# HTTP status for each problem type. The domain only knows codes, never HTTP.
+PROBLEM_STATUS: dict[ProblemType, int] = {
+    ProblemType.bad_request: 400,
+    ProblemType.validation_error: 422,
+    ProblemType.idempotency_key_reuse: 422,
+    ProblemType.invalid_credentials: 401,
+    ProblemType.unauthorized: 401,
+    ProblemType.forbidden: 403,
+    ProblemType.not_found: 404,
+    ProblemType.workshop_full: 409,
+    ProblemType.waitlist_full: 409,
+    ProblemType.already_enrolled: 409,
+    ProblemType.offer_not_available: 409,
+    ProblemType.workshop_closed: 409,
+    ProblemType.email_taken: 409,
+    ProblemType.rate_limited: 429,
+    ProblemType.internal_error: 500,
+    ProblemType.not_implemented: 501,
+}
+
+
 class Problem(BaseModel):
     """The single error shape for every non-2xx response (application/problem+json)."""
 

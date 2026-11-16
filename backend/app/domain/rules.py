@@ -1,0 +1,51 @@
+"""Pure business rules. No I/O, no framework imports. Callers hold the workshop lock."""
+
+from datetime import datetime, timedelta
+from enum import Enum
+
+from app.domain.enums import WorkshopStatus
+from app.domain.errors import WaitlistFull, WorkshopClosed, WorkshopFull
+
+
+class EnrolDecision(str, Enum):
+    confirm = "confirm"
+    waitlist = "waitlist"
+
+
+def seats_remaining(seats_total: int, confirmed: int, offered: int) -> int:
+    """An offered enrolment holds its seat, so it counts against capacity."""
+    return seats_total - confirmed - offered
+
+
+def waitlist_remaining(waitlist_capacity: int, waitlisted: int) -> int:
+    """Clamped at 0: capacity can be lowered below the current count without evicting anyone."""
+    return max(0, waitlist_capacity - waitlisted)
+
+
+def ensure_open(status: WorkshopStatus, starts_at: datetime, now: datetime) -> None:
+    if status != WorkshopStatus.published or starts_at <= now:
+        raise WorkshopClosed("Workshop is cancelled or has already started.")
+
+
+def decide_enrolment(seats_left: int, waitlist_left: int, accept_waitlist: bool) -> EnrolDecision:
+    if seats_left > 0:
+        return EnrolDecision.confirm
+    if not accept_waitlist:
+        raise WorkshopFull("All seats are taken and the caller did not accept the waitlist.")
+    if waitlist_left <= 0:
+        raise WaitlistFull("All seats are taken and the waitlist is full.")
+    return EnrolDecision.waitlist
+
+
+def offer_deadline(
+    now: datetime, starts_at: datetime, window: timedelta, floor: timedelta
+) -> datetime | None:
+    """Deadline for a promoted seat: min(window, time until start).
+
+    Returns None when less than `floor` remains before the workshop: no offer is made,
+    the seat stays free and the instructor is told.
+    """
+    until_start = starts_at - now
+    if until_start < floor:
+        return None
+    return now + min(window, until_start)

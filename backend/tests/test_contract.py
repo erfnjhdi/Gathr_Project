@@ -95,19 +95,17 @@ def test_v1_omits_later_additive_fields(spec):
     assert "instructor_id" not in {p["name"] for p in params}
 
 
-def test_missing_required_env_fails_loudly(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)  # no .env here
+def test_missing_required_env_fails_loudly(monkeypatch):
     for var in ("DATABASE_URL", "JWT_SECRET"):
         monkeypatch.delenv(var, raising=False)
     with pytest.raises(ValidationError) as exc:
-        Settings()
+        Settings(_env_file=None)  # ignore the developer's real .env
     missing = {e["loc"][0] for e in exc.value.errors()}
     assert {"database_url", "jwt_secret"} <= missing
 
 
-def test_short_jwt_secret_rejected(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
+def test_short_jwt_secret_rejected(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://x")
     monkeypatch.setenv("JWT_SECRET", "too-short")
     with pytest.raises(ValidationError):
-        Settings()
+        Settings(_env_file=None)

@@ -1,0 +1,219 @@
+"""Data access. No business rules here; services decide, repositories fetch and store."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from app.data.models import Enrolment, IdempotencyKey, Outbox, User, Workshop
+from app.domain.enums import EnrolmentStatus, WorkshopStatus
+
+
+@dataclass(frozen=True)
+class SeatCounts:
+    confirmed: int = 0
+    offered: int = 0
+    waitlisted: int = 0
+
+
+class UserRepository:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def add(self, user: User) -> User:
+        self.session.add(user)
+        self.session.flush()
+        return user
+
+    def get(self, user_id: str) -> User | None:
+        return self.session.get(User, user_id)
+
+    def get_by_email(self, email: str) -> User | None:
+        return self.session.scalar(select(User).where(User.email == email.lower()))
+
+
+class WorkshopRepository:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def add(self, workshop: Workshop) -> Workshop:
+        self.session.add(workshop)
+        self.session.flush()
+        return workshop
+
+    def get(self, workshop_id: str) -> Workshop | None:
+        return self.session.get(Workshop, workshop_id)
+
+    def get_for_update(self, workshop_id: str) -> Workshop | None:
+        """Locks the workshop row until the transaction ends. The per-workshop mutex.
+
+        Must run in the same session and transaction as the dependent writes.
+        """
+        return self.session.scalar(
+            select(Workshop)
+            .where(Workshop.id == workshop_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
+    def list_published(self, limit: int, offset: int) -> tuple[list[Workshop], int]:
+        published = Workshop.status == WorkshopStatus.published.value
+        total = self.session.scalar(select(func.count()).select_from(Workshop).where(published))
+        rows = self.session.scalars(
+            select(Workshop)
+            .where(published)
+            .order_by(Workshop.starts_at, Workshop.id)
+            .limit(limit)
+            .offset(offset)
+        ).all()
+        return list(rows), total or 0
+
+    def allocate_waitlist_seq(self, workshop: Workshop) -> int:
+        """Next waitlist number. Only call while holding the workshop lock (race-free, gapless)."""
+        workshop.waitlist_seq_counter += 1
+        self.session.flush()
+        return workshop.waitlist_seq_counter
+
+
+class EnrolmentRepository:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def add(self, enrolment: Enrolment) -> Enrolment:
+        self.session.add(enrolment)
+        self.session.flush()
+        return enrolment
+
+    def get(self, enrolment_id: str) -> Enrolment | None:
+        return self.session.get(Enrolment, enrolment_id)
+
+    def counts(self, workshop_id: str) -> SeatCounts:
+        rows = dict(
+            self.session.execute(
+                select(Enrolment.status, func.count())
+                .where(Enrolment.workshop_id == workshop_id)
+                .group_by(Enrolment.status)
+            ).all()
+        )
+        return SeatCounts(
+            confirmed=rows.get(EnrolmentStatus.confirmed.value, 0),
+            offered=rows.get(EnrolmentStatus.offered.value, 0),
+            waitlisted=rows.get(EnrolmentStatus.waitlisted.value, 0),
+        )
+
+    def active_for_student(self, workshop_id: str, student_id: str) -> Enrolment | None:
+        return self.session.scalar(
+            select(Enrolment).where(
+                Enrolment.workshop_id == workshop_id,
+                Enrolment.student_id == student_id,
+                Enrolment.status.in_(
+                    [
+                        EnrolmentStatus.confirmed.value,
+                        EnrolmentStatus.waitlisted.value,
+                        EnrolmentStatus.offered.value,
+                    ]
+                ),
+            )
+        )
+
+    def list_for_student(self, student_id: str, workshop_id: str | None = None) -> list[Enrolment]:
+        query = select(Enrolment).where(Enrolment.student_id == student_id)
+        if workshop_id:
+            query = query.where(Enrolment.workshop_id == workshop_id)
+        return list(self.session.scalars(query.order_by(Enrolment.created_at, Enrolment.id)).all())
+
+    def list_for_workshop(self, workshop_id: str) -> list[Enrolment]:
+        return list(
+            self.session.scalars(
+                select(Enrolment)
+                .where(Enrolment.workshop_id == workshop_id)
+                .order_by(Enrolment.created_at, Enrolment.id)
+            ).all()
+        )
+
+    def waitlist_head(self, workshop_id: str) -> Enrolment | None:
+        """The longest-waiting student (lowest waitlist_seq)."""
+        return self.session.scalar(
+            select(Enrolment)
+            .where(
+                Enrolment.workshop_id == workshop_id,
+                Enrolment.status == EnrolmentStatus.waitlisted.value,
+            )
+            .order_by(Enrolment.waitlist_seq)
+            .limit(1)
+        )
+
+    def waitlist_position(self, workshop_id: str, waitlist_seq: int) -> int:
+        """Derived at read time, never stored: 1 + waiting students ahead of this one."""
+        ahead = self.session.scalar(
+            select(func.count())
+            .select_from(Enrolment)
+            .where(
+                Enrolment.workshop_id == workshop_id,
+                Enrolment.status == EnrolmentStatus.waitlisted.value,
+                Enrolment.waitlist_seq < waitlist_seq,
+            )
+        )
+        return (ahead or 0) + 1
+
+    def expired_offer_ids(self, now: datetime) -> list[tuple[str, str]]:
+        """(workshop_id, enrolment_id) of offers past deadline. Callers re-check under lock."""
+        rows = self.session.execute(
+            select(Enrolment.workshop_id, Enrolment.id)
+            .where(
+                Enrolment.status == EnrolmentStatus.offered.value,
+                Enrolment.promotion_deadline <= now,
+            )
+            .order_by(Enrolment.promotion_deadline)
+        ).all()
+        return [(w, e) for w, e in rows]
+
+    def delete(self, enrolment: Enrolment) -> None:
+        self.session.delete(enrolment)
+        self.session.flush()
+
+
+class OutboxRepository:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def add(self, row: Outbox) -> Outbox:
+        """Call inside the same transaction as the change it announces."""
+        self.session.add(row)
+        self.session.flush()
+        return row
+
+
+class IdempotencyRepository:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def get(self, user_id: str, key: str) -> IdempotencyKey | None:
+        return self.session.get(IdempotencyKey, (user_id, key))
+
+    def add(
+        self,
+        user_id: str,
+        key: str,
+        fingerprint: str,
+        response_status: int,
+        response_body: dict[str, Any],
+    ) -> IdempotencyKey:
+        row = IdempotencyKey(
+            user_id=user_id,
+            key=key,
+            fingerprint=fingerprint,
+            response_status=response_status,
+            response_body=response_body,
+        )
+        self.session.add(row)
+        self.session.flush()
+        return row
+
+    def purge_older_than(self, cutoff: datetime) -> int:
+        result = self.session.execute(
+            delete(IdempotencyKey).where(IdempotencyKey.created_at < cutoff)
+        )
+        return result.rowcount or 0

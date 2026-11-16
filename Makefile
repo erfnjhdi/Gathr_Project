@@ -1,7 +1,8 @@
 PY := .venv/bin/python
 BACKEND := backend
+ALEMBIC := cd $(BACKEND) && ../.venv/bin/alembic
 
-.PHONY: venv lint format test openapi openapi-check run
+.PHONY: venv lint format test openapi openapi-check run db-up db-down db-reset migrate migrate-check seed
 
 venv:
 	python3 -m venv .venv
@@ -24,3 +25,25 @@ openapi-check:
 
 run:
 	cd $(BACKEND) && ../.venv/bin/uvicorn app.main:app --reload
+
+db-up:
+	docker compose up -d --wait db
+
+db-down:
+	docker compose stop db
+
+# Wipes all data in the dev database.
+db-reset:
+	docker compose down -v db
+	docker compose up -d --wait db
+	$(MAKE) migrate
+
+migrate:
+	$(ALEMBIC) upgrade head
+
+# Fails if the models and the migrations disagree.
+migrate-check:
+	$(ALEMBIC) check
+
+seed:
+	cd $(BACKEND) && ../.venv/bin/python scripts/seed.py

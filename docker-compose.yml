@@ -1,0 +1,20 @@
+# Dev database. The api, worker and mailhog services are added in later steps.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: gathr
+      POSTGRES_PASSWORD: gathr
+      POSTGRES_DB: gathr
+    ports:
+      - "5432:5432"
+    volumes:
+      - gathr_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gathr -d gathr"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  gathr_pgdata:

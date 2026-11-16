@@ -1,31 +1,13 @@
 from datetime import datetime
-from enum import Enum
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+from app.domain.enums import EnrolmentStatus, Role, WorkshopStatus
 
 # Id formats: prefix + lowercase hex. Examples in the docs use short ids.
 WORKSHOP_ID_PATTERN = r"^wsp_[0-9a-f]{4,32}$"
 ENROLMENT_ID_PATTERN = r"^enr_[0-9a-f]{4,32}$"
 USER_ID_PATTERN = r"^usr_[0-9a-f]{4,32}$"
-
-
-class Role(str, Enum):
-    student = "student"
-    instructor = "instructor"
-    admin = "admin"
-
-
-class WorkshopStatus(str, Enum):
-    published = "published"
-    cancelled = "cancelled"
-
-
-class EnrolmentStatus(str, Enum):
-    confirmed = "confirmed"
-    waitlisted = "waitlisted"
-    offered = "offered"  # promoted from the waitlist, holds a seat, awaiting confirmation
-    cancelled = "cancelled"
-    expired = "expired"
 
 
 class Schema(BaseModel):

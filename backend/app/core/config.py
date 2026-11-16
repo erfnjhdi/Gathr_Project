@@ -1,14 +1,17 @@
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+ROOT_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"  # Gathr/.env, any cwd
+
 
 class Settings(BaseSettings):
     """All config comes from the environment. Missing required vars fail at startup."""
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=ROOT_ENV_FILE, extra="ignore")
 
     env: Literal["development", "production"] = "development"
     log_level: str = "INFO"
@@ -25,6 +28,9 @@ class Settings(BaseSettings):
     idempotency_ttl_hours: int = Field(default=24, ge=1)
 
     cors_origins: str = ""
+
+    # Dev only: password for users created by the seed script.
+    seed_password: str | None = None
 
     @field_validator("log_level")
     @classmethod
