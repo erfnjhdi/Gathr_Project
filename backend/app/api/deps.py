@@ -1,12 +1,42 @@
+from collections.abc import Iterator
 from typing import Annotated
 
-from fastapi import Header, HTTPException, Path
-from fastapi.security import HTTPBearer
+from fastapi import Depends, Header, HTTPException, Path
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.orm import Session
 
 from app.api.schemas import ENROLMENT_ID_PATTERN, WORKSHOP_ID_PATTERN
+from app.core.config import Settings, get_settings
+from app.core.security import decode_access_token
+from app.data.session import get_session_factory
+from app.domain.actor import Actor
+from app.domain.errors import Unauthorized
 
-# Declares the bearer scheme in the contract. Real verification arrives in A5.
+# Declares the bearer scheme in the contract and extracts the token.
 bearer = HTTPBearer(auto_error=False, scheme_name="bearerAuth", bearerFormat="JWT")
+
+
+def get_session() -> Iterator[Session]:
+    """One session per request. Services commit explicitly; anything uncommitted is rolled back."""
+    with get_session_factory()() as session:
+        yield session
+
+
+def get_current_actor(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Actor:
+    """Verified token to Actor. The only way an identity enters the service layer."""
+    if credentials is None:
+        raise Unauthorized("Missing bearer token.")
+    return decode_access_token(
+        credentials.credentials, secret=settings.jwt_secret, algorithm=settings.jwt_algorithm
+    )
+
+
+SessionDep = Annotated[Session, Depends(get_session)]
+SettingsDep = Annotated[Settings, Depends(get_settings)]
+CurrentActor = Annotated[Actor, Depends(get_current_actor)]
 
 IdempotencyKey = Annotated[
     str,
@@ -25,5 +55,5 @@ EnrolmentId = Annotated[str, Path(pattern=ENROLMENT_ID_PATTERN, examples=["enr_4
 
 
 def not_implemented() -> None:
-    """A2 stub body. Replaced by service calls in later steps."""
+    """Stub body for endpoints not built yet. Replaced by service calls in later steps."""
     raise HTTPException(status_code=501, detail="Not implemented yet")

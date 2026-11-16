@@ -9,10 +9,10 @@ from app.domain import ids
 from app.domain.enums import Role
 
 SEED_USERS = [
-    ("admin@gathr.test", "Gathr Admin", Role.admin),
-    ("instructor@gathr.test", "Ines Instructor", Role.instructor),
-    ("student1@gathr.test", "Sam Student", Role.student),
-    ("student2@gathr.test", "Sky Student", Role.student),
+    ("admin@gathr.example.com", "Gathr Admin", Role.admin),
+    ("instructor@gathr.example.com", "Ines Instructor", Role.instructor),
+    ("student1@gathr.example.com", "Sam Student", Role.student),
+    ("student2@gathr.example.com", "Sky Student", Role.student),
 ]
 
 

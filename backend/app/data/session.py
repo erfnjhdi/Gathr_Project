@@ -17,6 +17,11 @@ def make_session_factory(engine: Engine) -> sessionmaker[Session]:
     return sessionmaker(engine, expire_on_commit=False)
 
 
+@lru_cache
+def get_session_factory() -> sessionmaker[Session]:
+    return make_session_factory(get_engine())
+
+
 @contextmanager
 def session_scope(factory: sessionmaker[Session] | None = None) -> Iterator[Session]:
     """One transaction: commit on success, roll back on any error."""

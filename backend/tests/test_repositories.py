@@ -149,8 +149,8 @@ def test_seed_is_idempotent_and_hashes_passwords(session):
 
     users = UserRepository(session)
     roles = {email: users.get_by_email(email).role for email, _, _ in SEED_USERS}
-    assert roles["admin@gathr.test"] == "admin"
-    assert roles["instructor@gathr.test"] == "instructor"
-    stored = users.get_by_email("student1@gathr.test").password_hash
+    assert roles["admin@gathr.example.com"] == "admin"
+    assert roles["instructor@gathr.example.com"] == "instructor"
+    stored = users.get_by_email("student1@gathr.example.com").password_hash
     assert stored != "dev-password-1" and verify_password("dev-password-1", stored)
     assert not verify_password("wrong", stored)

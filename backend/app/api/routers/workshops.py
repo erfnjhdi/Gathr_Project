@@ -1,11 +1,11 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 
 from app.api.deps import (
+    CurrentActor,
     IdempotencyKey,
     WorkshopId,
-    bearer,
     not_implemented,
 )
 from app.api.errors import R400, R401, R403, R404, R422, R429, R500, problem_response
@@ -42,7 +42,7 @@ def list_workshops(
     summary="Create a workshop (instructor only)",
     responses={**R400, **R401, **R403, **R422, **R429, **R500},
 )
-def create_workshop(body: WorkshopCreate, _=Depends(bearer)) -> WorkshopOut:
+def create_workshop(body: WorkshopCreate, actor: CurrentActor) -> WorkshopOut:
     not_implemented()
 
 
@@ -63,7 +63,7 @@ def get_workshop(workshop_id: WorkshopId) -> WorkshopOut:
     responses={**R400, **R401, **R403, **R404, **R422, **R429, **R500},
 )
 def update_workshop(
-    workshop_id: WorkshopId, body: WorkshopUpdate, _=Depends(bearer)
+    workshop_id: WorkshopId, body: WorkshopUpdate, actor: CurrentActor
 ) -> WorkshopOut:
     not_implemented()
 
@@ -76,7 +76,7 @@ def update_workshop(
     "Returns the workshop with status cancelled.",
     responses={**R401, **R403, **R404, **R422, **R429, **R500},
 )
-def cancel_workshop(workshop_id: WorkshopId, _=Depends(bearer)) -> WorkshopOut:
+def cancel_workshop(workshop_id: WorkshopId, actor: CurrentActor) -> WorkshopOut:
     not_implemented()
 
 
@@ -86,7 +86,7 @@ def cancel_workshop(workshop_id: WorkshopId, _=Depends(bearer)) -> WorkshopOut:
     summary="Roster (owning instructor only)",
     responses={**R401, **R403, **R404, **R422, **R429, **R500},
 )
-def get_roster(workshop_id: WorkshopId, _=Depends(bearer)) -> Roster:
+def get_roster(workshop_id: WorkshopId, actor: CurrentActor) -> Roster:
     not_implemented()
 
 
@@ -115,6 +115,6 @@ def enrol(
     workshop_id: WorkshopId,
     body: EnrolmentCreate,
     idempotency_key: IdempotencyKey,
-    _=Depends(bearer),
+    actor: CurrentActor,
 ) -> EnrolmentOut:
     not_implemented()

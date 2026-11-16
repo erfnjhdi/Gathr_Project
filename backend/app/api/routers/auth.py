@@ -1,8 +1,9 @@
 from fastapi import APIRouter
 
-from app.api.deps import not_implemented
+from app.api.deps import SessionDep, SettingsDep
 from app.api.errors import R400, R422, R429, R500, problem_response
 from app.api.schemas import SignupRequest, TokenRequest, TokenResponse, UserOut
+from app.services.auth import AuthService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -22,8 +23,9 @@ router = APIRouter(prefix="/auth", tags=["auth"])
         **R500,
     },
 )
-def signup(body: SignupRequest) -> UserOut:
-    not_implemented()
+def signup(body: SignupRequest, session: SessionDep, settings: SettingsDep) -> UserOut:
+    user = AuthService(session, settings).signup(body.email, body.name, body.password)
+    return UserOut.model_validate(user, from_attributes=True)
 
 
 @router.post(
@@ -38,5 +40,6 @@ def signup(body: SignupRequest) -> UserOut:
         **R500,
     },
 )
-def issue_token(body: TokenRequest) -> TokenResponse:
-    not_implemented()
+def issue_token(body: TokenRequest, session: SessionDep, settings: SettingsDep) -> TokenResponse:
+    result = AuthService(session, settings).login(body.email, body.password)
+    return TokenResponse(access_token=result.access_token, expires_in=result.expires_in)

@@ -2,10 +2,14 @@ import os
 
 import pytest
 from alembic import command
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
+from app.api.deps import get_session
+from app.core.config import Settings, get_settings
+from app.main import create_api
 from tests.helpers import alembic_config, ensure_database, reset_schema
 
 DEFAULT_TEST_URL = "postgresql+psycopg://gathr:gathr@localhost:5432/gathr_test"
@@ -46,6 +50,31 @@ def engine(migrated_url: str):
     eng = create_engine(migrated_url)
     yield eng
     eng.dispose()
+
+
+@pytest.fixture
+def settings() -> Settings:
+    return Settings(
+        _env_file=None,
+        database_url="postgresql+psycopg://unused",
+        jwt_secret="t" * 64,
+        access_token_ttl_seconds=900,
+    )
+
+
+@pytest.fixture
+def client(engine, session, settings):
+    """The real API app over the test database, with settings overridden."""
+    api = create_api()
+
+    def override_session():
+        with Session(engine, expire_on_commit=False) as s:
+            yield s
+
+    api.dependency_overrides[get_session] = override_session
+    api.dependency_overrides[get_settings] = lambda: settings
+    with TestClient(api) as c:
+        yield c
 
 
 @pytest.fixture

@@ -1,8 +1,8 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 
-from app.api.deps import EnrolmentId, IdempotencyKey, bearer, not_implemented
+from app.api.deps import CurrentActor, EnrolmentId, IdempotencyKey, not_implemented
 from app.api.errors import R401, R403, R404, R422, R429, R500, problem_response
 from app.api.schemas import WORKSHOP_ID_PATTERN, EnrolmentList, EnrolmentOut
 
@@ -16,8 +16,8 @@ router = APIRouter(prefix="/enrolments", tags=["enrolments"])
     responses={**R401, **R422, **R429, **R500},
 )
 def list_my_enrolments(
+    actor: CurrentActor,
     workshop_id: Annotated[str | None, Query(pattern=WORKSHOP_ID_PATTERN)] = None,
-    _=Depends(bearer),
 ) -> EnrolmentList:
     not_implemented()
 
@@ -28,7 +28,7 @@ def list_my_enrolments(
     summary="Read one of the caller's own enrolments",
     responses={**R401, **R404, **R422, **R429, **R500},
 )
-def get_enrolment(enrolment_id: EnrolmentId, _=Depends(bearer)) -> EnrolmentOut:
+def get_enrolment(enrolment_id: EnrolmentId, actor: CurrentActor) -> EnrolmentOut:
     not_implemented()
 
 
@@ -50,7 +50,7 @@ def get_enrolment(enrolment_id: EnrolmentId, _=Depends(bearer)) -> EnrolmentOut:
     },
 )
 def confirm_offer(
-    enrolment_id: EnrolmentId, idempotency_key: IdempotencyKey, _=Depends(bearer)
+    enrolment_id: EnrolmentId, idempotency_key: IdempotencyKey, actor: CurrentActor
 ) -> EnrolmentOut:
     not_implemented()
 
@@ -63,5 +63,5 @@ def confirm_offer(
     "head of the waitlist. Returns the enrolment with status cancelled.",
     responses={**R401, **R403, **R404, **R422, **R429, **R500},
 )
-def cancel_enrolment(enrolment_id: EnrolmentId, _=Depends(bearer)) -> EnrolmentOut:
+def cancel_enrolment(enrolment_id: EnrolmentId, actor: CurrentActor) -> EnrolmentOut:
     not_implemented()
