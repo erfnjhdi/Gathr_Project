@@ -1,0 +1,67 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
+
+from app.api.deps import EnrolmentId, IdempotencyKey, bearer, not_implemented
+from app.api.errors import R401, R403, R404, R422, R429, R500, problem_response
+from app.api.schemas import WORKSHOP_ID_PATTERN, EnrolmentList, EnrolmentOut
+
+router = APIRouter(prefix="/enrolments", tags=["enrolments"])
+
+
+@router.get(
+    "",
+    response_model=EnrolmentList,
+    summary="List the caller's own enrolments",
+    responses={**R401, **R422, **R429, **R500},
+)
+def list_my_enrolments(
+    workshop_id: Annotated[str | None, Query(pattern=WORKSHOP_ID_PATTERN)] = None,
+    _=Depends(bearer),
+) -> EnrolmentList:
+    not_implemented()
+
+
+@router.get(
+    "/{enrolment_id}",
+    response_model=EnrolmentOut,
+    summary="Read one of the caller's own enrolments",
+    responses={**R401, **R404, **R422, **R429, **R500},
+)
+def get_enrolment(enrolment_id: EnrolmentId, _=Depends(bearer)) -> EnrolmentOut:
+    not_implemented()
+
+
+@router.post(
+    "/{enrolment_id}/confirmation",
+    response_model=EnrolmentOut,
+    status_code=201,
+    summary="Accept a promoted seat offer",
+    description="Owner only. Requires Idempotency-Key. 201 on first success, 200 on replay. "
+    "409 offer_not_available if the enrolment is not offered or the deadline has passed.",
+    responses={
+        200: {"model": EnrolmentOut, "description": "Idempotent replay of an earlier success."},
+        409: problem_response("offer_not_available."),
+        **R401,
+        **R404,
+        **R422,
+        **R429,
+        **R500,
+    },
+)
+def confirm_offer(
+    enrolment_id: EnrolmentId, idempotency_key: IdempotencyKey, _=Depends(bearer)
+) -> EnrolmentOut:
+    not_implemented()
+
+
+@router.delete(
+    "/{enrolment_id}",
+    response_model=EnrolmentOut,
+    summary="Cancel an enrolment",
+    description="Owner, or the instructor who owns the workshop. Frees the seat and promotes the "
+    "head of the waitlist. Returns the enrolment with status cancelled.",
+    responses={**R401, **R403, **R404, **R422, **R429, **R500},
+)
+def cancel_enrolment(enrolment_id: EnrolmentId, _=Depends(bearer)) -> EnrolmentOut:
+    not_implemented()

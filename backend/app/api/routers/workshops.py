@@ -1,0 +1,120 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
+
+from app.api.deps import (
+    IdempotencyKey,
+    WorkshopId,
+    bearer,
+    not_implemented,
+)
+from app.api.errors import R400, R401, R403, R404, R422, R429, R500, problem_response
+from app.api.schemas import (
+    EnrolmentCreate,
+    EnrolmentOut,
+    Roster,
+    WorkshopCreate,
+    WorkshopList,
+    WorkshopOut,
+    WorkshopUpdate,
+)
+
+router = APIRouter(prefix="/workshops", tags=["workshops"])
+
+
+@router.get(
+    "",
+    response_model=WorkshopList,
+    summary="List published workshops (public)",
+    responses={**R422, **R429, **R500},
+)
+def list_workshops(
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> WorkshopList:
+    not_implemented()
+
+
+@router.post(
+    "",
+    response_model=WorkshopOut,
+    status_code=201,
+    summary="Create a workshop (instructor only)",
+    responses={**R400, **R401, **R403, **R422, **R429, **R500},
+)
+def create_workshop(body: WorkshopCreate, _=Depends(bearer)) -> WorkshopOut:
+    not_implemented()
+
+
+@router.get(
+    "/{workshop_id}",
+    response_model=WorkshopOut,
+    summary="Workshop detail with seat and waitlist counts (public)",
+    responses={**R404, **R422, **R429, **R500},
+)
+def get_workshop(workshop_id: WorkshopId) -> WorkshopOut:
+    not_implemented()
+
+
+@router.patch(
+    "/{workshop_id}",
+    response_model=WorkshopOut,
+    summary="Update a workshop (owning instructor only)",
+    responses={**R400, **R401, **R403, **R404, **R422, **R429, **R500},
+)
+def update_workshop(
+    workshop_id: WorkshopId, body: WorkshopUpdate, _=Depends(bearer)
+) -> WorkshopOut:
+    not_implemented()
+
+
+@router.delete(
+    "/{workshop_id}",
+    response_model=WorkshopOut,
+    summary="Cancel a workshop (owning instructor only)",
+    description="Cancels every active enrolment and queues cancellation emails. "
+    "Returns the workshop with status cancelled.",
+    responses={**R401, **R403, **R404, **R422, **R429, **R500},
+)
+def cancel_workshop(workshop_id: WorkshopId, _=Depends(bearer)) -> WorkshopOut:
+    not_implemented()
+
+
+@router.get(
+    "/{workshop_id}/enrolments",
+    response_model=Roster,
+    summary="Roster (owning instructor only)",
+    responses={**R401, **R403, **R404, **R422, **R429, **R500},
+)
+def get_roster(workshop_id: WorkshopId, _=Depends(bearer)) -> Roster:
+    not_implemented()
+
+
+@router.post(
+    "/{workshop_id}/enrolments",
+    response_model=EnrolmentOut,
+    status_code=201,
+    summary="Enrol, or join the waitlist if the workshop is full",
+    description="Student only. Requires Idempotency-Key. 201 on first success, 200 with the "
+    "original representation on an idempotent replay. Three distinct 409 conflicts, told apart "
+    "by the problem type: workshop_full, waitlist_full, already_enrolled. A cancelled or "
+    "already started workshop returns 409 workshop_closed.",
+    responses={
+        200: {"model": EnrolmentOut, "description": "Idempotent replay of an earlier success."},
+        409: problem_response("workshop_full, waitlist_full, already_enrolled or workshop_closed."),
+        **R400,
+        **R401,
+        **R403,
+        **R404,
+        **R422,
+        **R429,
+        **R500,
+    },
+)
+def enrol(
+    workshop_id: WorkshopId,
+    body: EnrolmentCreate,
+    idempotency_key: IdempotencyKey,
+    _=Depends(bearer),
+) -> EnrolmentOut:
+    not_implemented()
