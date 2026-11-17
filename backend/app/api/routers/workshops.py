@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 
 from app.api.deps import (
     CurrentActor,
@@ -10,7 +10,7 @@ from app.api.deps import (
     not_implemented,
 )
 from app.api.errors import R400, R401, R403, R404, R422, R429, R500, problem_response
-from app.api.mappers import to_workshop_out
+from app.api.mappers import to_enrolment_out, to_workshop_out
 from app.api.schemas import (
     EnrolmentCreate,
     EnrolmentOut,
@@ -20,6 +20,7 @@ from app.api.schemas import (
     WorkshopOut,
     WorkshopUpdate,
 )
+from app.services.enrolments import EnrolmentService
 from app.services.workshops import WorkshopService
 
 router = APIRouter(prefix="/workshops", tags=["workshops"])
@@ -124,7 +125,12 @@ def get_roster(workshop_id: WorkshopId, actor: CurrentActor) -> Roster:
 def enrol(
     workshop_id: WorkshopId,
     body: EnrolmentCreate,
-    idempotency_key: IdempotencyKey,
+    idempotency_key: IdempotencyKey,  # accepted and validated; replay is added in A8
     actor: CurrentActor,
+    session: SessionDep,
+    request: Request,
 ) -> EnrolmentOut:
-    not_implemented()
+    view = EnrolmentService(session).enrol(
+        actor, workshop_id, body.accept_waitlist, request.state.request_id
+    )
+    return to_enrolment_out(view)
