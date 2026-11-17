@@ -5,10 +5,12 @@ from fastapi import APIRouter, Query
 from app.api.deps import (
     CurrentActor,
     IdempotencyKey,
+    SessionDep,
     WorkshopId,
     not_implemented,
 )
 from app.api.errors import R400, R401, R403, R404, R422, R429, R500, problem_response
+from app.api.mappers import to_workshop_out
 from app.api.schemas import (
     EnrolmentCreate,
     EnrolmentOut,
@@ -18,6 +20,7 @@ from app.api.schemas import (
     WorkshopOut,
     WorkshopUpdate,
 )
+from app.services.workshops import WorkshopService
 
 router = APIRouter(prefix="/workshops", tags=["workshops"])
 
@@ -29,10 +32,14 @@ router = APIRouter(prefix="/workshops", tags=["workshops"])
     responses={**R422, **R429, **R500},
 )
 def list_workshops(
+    session: SessionDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> WorkshopList:
-    not_implemented()
+    views, total = WorkshopService(session).list_published(limit, offset)
+    return WorkshopList(
+        items=[to_workshop_out(v) for v in views], total=total, limit=limit, offset=offset
+    )
 
 
 @router.post(
@@ -42,8 +49,11 @@ def list_workshops(
     summary="Create a workshop (instructor only)",
     responses={**R400, **R401, **R403, **R422, **R429, **R500},
 )
-def create_workshop(body: WorkshopCreate, actor: CurrentActor) -> WorkshopOut:
-    not_implemented()
+def create_workshop(body: WorkshopCreate, actor: CurrentActor, session: SessionDep) -> WorkshopOut:
+    view = WorkshopService(session).create(
+        actor, body.title, body.starts_at, body.seats_total, body.waitlist_capacity
+    )
+    return to_workshop_out(view)
 
 
 @router.get(
@@ -52,8 +62,8 @@ def create_workshop(body: WorkshopCreate, actor: CurrentActor) -> WorkshopOut:
     summary="Workshop detail with seat and waitlist counts (public)",
     responses={**R404, **R422, **R429, **R500},
 )
-def get_workshop(workshop_id: WorkshopId) -> WorkshopOut:
-    not_implemented()
+def get_workshop(workshop_id: WorkshopId, session: SessionDep) -> WorkshopOut:
+    return to_workshop_out(WorkshopService(session).get(workshop_id))
 
 
 @router.patch(

@@ -1,0 +1,20 @@
+"""Service results to API schemas. Pure field copying, no rules."""
+
+from app.api.schemas import WorkshopOut
+from app.services.workshops import WorkshopView
+
+
+def to_workshop_out(view: WorkshopView) -> WorkshopOut:
+    w = view.workshop
+    return WorkshopOut(
+        id=w.id,
+        instructor_id=w.instructor_id,
+        title=w.title,
+        starts_at=w.starts_at,
+        status=w.status,
+        seats_total=w.seats_total,
+        seats_remaining=view.seats_remaining,
+        waitlist_capacity=w.waitlist_capacity,
+        waitlist_remaining=view.waitlist_remaining,
+        created_at=w.created_at,
+    )

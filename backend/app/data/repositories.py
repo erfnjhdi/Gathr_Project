@@ -103,6 +103,27 @@ class EnrolmentRepository:
             waitlisted=rows.get(EnrolmentStatus.waitlisted.value, 0),
         )
 
+    def counts_many(self, workshop_ids: list[str]) -> dict[str, SeatCounts]:
+        """Seat counts for several workshops in one query (avoids one query per row)."""
+        if not workshop_ids:
+            return {}
+        rows = self.session.execute(
+            select(Enrolment.workshop_id, Enrolment.status, func.count())
+            .where(Enrolment.workshop_id.in_(workshop_ids))
+            .group_by(Enrolment.workshop_id, Enrolment.status)
+        ).all()
+        by_status: dict[str, dict[str, int]] = {}
+        for workshop_id, status, n in rows:
+            by_status.setdefault(workshop_id, {})[status] = n
+        return {
+            wid: SeatCounts(
+                confirmed=by_status.get(wid, {}).get(EnrolmentStatus.confirmed.value, 0),
+                offered=by_status.get(wid, {}).get(EnrolmentStatus.offered.value, 0),
+                waitlisted=by_status.get(wid, {}).get(EnrolmentStatus.waitlisted.value, 0),
+            )
+            for wid in workshop_ids
+        }
+
     def active_for_student(self, workshop_id: str, student_id: str) -> Enrolment | None:
         return self.session.scalar(
             select(Enrolment).where(

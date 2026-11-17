@@ -142,9 +142,8 @@ def test_login_uses_seeded_role(client, session):
 
 
 def test_public_routes_need_no_token(client):
-    # Still stubs, but they must get past authentication (501, not 401).
-    assert client.get("/workshops").status_code == 501
-    assert client.get("/workshops/wsp_7f3a").status_code == 501
+    assert client.get("/workshops").status_code == 200
+    assert client.get("/workshops/wsp_7f3a").status_code == 404  # unknown id, but not a 401
 
 
 def test_protected_routes_require_a_token(client):

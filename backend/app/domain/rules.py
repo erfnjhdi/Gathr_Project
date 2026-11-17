@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from enum import Enum
 
 from app.domain.enums import WorkshopStatus
-from app.domain.errors import WaitlistFull, WorkshopClosed, WorkshopFull
+from app.domain.errors import ValidationFailed, WaitlistFull, WorkshopClosed, WorkshopFull
 
 
 class EnrolDecision(str, Enum):
@@ -20,6 +20,16 @@ def seats_remaining(seats_total: int, confirmed: int, offered: int) -> int:
 def waitlist_remaining(waitlist_capacity: int, waitlisted: int) -> int:
     """Clamped at 0: capacity can be lowered below the current count without evicting anyone."""
     return max(0, waitlist_capacity - waitlisted)
+
+
+def ensure_future_start(starts_at: datetime, now: datetime) -> None:
+    """A new workshop must start in the future, and the time must carry a timezone."""
+    if starts_at.tzinfo is None or starts_at.utcoffset() is None:
+        raise ValidationFailed(
+            "starts_at must include a timezone, for example 2026-12-01T18:00:00Z."
+        )
+    if starts_at <= now:
+        raise ValidationFailed("starts_at must be in the future.")
 
 
 def ensure_open(status: WorkshopStatus, starts_at: datetime, now: datetime) -> None:
