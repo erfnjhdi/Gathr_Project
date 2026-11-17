@@ -129,12 +129,13 @@ PostgreSQL must be running (`make db-up`). Tests create and use their own databa
 
 | Command | What it does |
 |---|---|
-| `make test` | Runs the whole suite (171 tests today). |
+| `make test` | Runs the whole suite (174 tests today). |
 | `REQUIRE_DB=1 make test` | Same, but fails instead of silently skipping if PostgreSQL is down. Use this before a demo. |
 | `make lint` | Style and common mistakes (ruff). |
 | `make format` | Auto-formats the code. |
 | `make openapi-check` | Fails if `openapi.json` is out of date. Run `make openapi` to regenerate it. |
 | `make migrate-check` | Fails if the models and the migrations disagree. |
+| `make concurrency` | The 60-request concurrency proof, with and without the lock (see below). |
 
 Run one file: `cd backend && ../.venv/bin/pytest tests/test_enrolments_api.py -q`.
 
@@ -145,11 +146,23 @@ What the suites cover:
 - `test_repositories.py`, `test_constraints.py`, `test_migrations.py`: the data layer and migrations (including upgrade then downgrade).
 - `test_domain.py`: pure business rules.
 - `test_error_model.py`: every error path uses the same shape, never leaks internals or submitted values, and the database-down case.
+- `test_concurrency.py`: 60 simultaneous enrolments against the running service, with and without the lock.
 - `test_contract.py`, `test_architecture.py`: the published contract and the layering rules.
 
-### Concurrency proof (later)
+### Concurrency proof
 
-A test with 60 simultaneous enrolments for a 10-seat workshop (expect exactly 10 confirmed, 10 waitlisted, 40 rejected), run with and without the row lock, arrives with `make concurrency`. This section is filled in then.
+```bash
+make concurrency
+```
+
+Starts the real service on a throwaway database (`gathr_concurrency`), creates 60 students, and sends 60 enrolments at the same instant for a workshop with 10 seats and a waitlist of 10. It runs twice and saves the output to `evidence/`:
+
+| Run | Row lock | Expected and observed |
+|---|---|---|
+| `evidence/concurrency_protected.txt` | on (normal) | exactly 10 confirmed, 10 waitlisted, 40 rejected with 409, no errors |
+| `evidence/concurrency_unprotected.txt` | off | breaks: seats oversold (for example 16 confirmed in 10 seats) and 500 errors |
+
+The unprotected run uses `UNSAFE_DISABLE_WORKSHOP_LOCK=true`, which exists only for this demo and makes the service refuse to start when `ENV=production`. Both runs are also part of `make test` (`tests/test_concurrency.py`), and the exit code of each run says whether it behaved as expected for its mode. Run one mode by hand: `cd backend && ../.venv/bin/python scripts/concurrency_check.py --mode protected` (or `unprotected`).
 
 ## Project layout
 
@@ -163,9 +176,10 @@ Gathr/
       data/       models, repositories, session, seed
       core/       settings, password hashing, JWT
     migrations/   Alembic migrations
-    scripts/      export_openapi.py, seed.py
+    scripts/      export_openapi.py, seed.py, concurrency_check.py
     tests/
   openapi.json    the published API contract (generated)
+  evidence/       saved outputs of `make concurrency`
   docker-compose.yml   PostgreSQL for development
   Makefile        every command above
   frontend/       demo UI (later)

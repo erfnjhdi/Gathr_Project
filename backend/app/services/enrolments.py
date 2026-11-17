@@ -1,3 +1,4 @@
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -17,6 +18,8 @@ from app.domain.enums import EnrolmentStatus, Role, WorkshopStatus
 from app.domain.errors import AlreadyEnrolled, NotFound
 from app.services.identity import load_current_user
 
+UNSAFE_RACE_WINDOW = 0.05  # seconds, only used when the lock is disabled
+
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
@@ -31,9 +34,16 @@ class EnrolmentView:
 
 
 class EnrolmentService:
-    def __init__(self, session: Session, clock: Callable[[], datetime] = utcnow) -> None:
+    def __init__(
+        self,
+        session: Session,
+        clock: Callable[[], datetime] = utcnow,
+        lock_workshop: bool = True,
+    ) -> None:
         self.session = session
         self.clock = clock
+        # False only for the concurrency demo (settings refuse it in production).
+        self.lock_workshop = lock_workshop
         self.users = UserRepository(session)
         self.workshops = WorkshopRepository(session)
         self.enrolments = EnrolmentRepository(session)
@@ -51,7 +61,10 @@ class EnrolmentService:
 
         # The workshop row lock is the per-workshop mutex. Everything below, up to the single
         # commit, runs while it is held, so the count check and the insert cannot interleave.
-        workshop = self.workshops.get_for_update(workshop_id)
+        if self.lock_workshop:
+            workshop = self.workshops.get_for_update(workshop_id)
+        else:
+            workshop = self.workshops.get(workshop_id)  # unprotected, demo only
         if workshop is None:
             raise NotFound("Workshop not found.")
         rules.ensure_open(WorkshopStatus(workshop.status), workshop.starts_at, self.clock())
@@ -63,6 +76,8 @@ class EnrolmentService:
         seats_left = rules.seats_remaining(workshop.seats_total, counts.confirmed, counts.offered)
         waitlist_left = rules.waitlist_remaining(workshop.waitlist_capacity, counts.waitlisted)
         decision = rules.decide_enrolment(seats_left, waitlist_left, accept_waitlist)
+        if not self.lock_workshop:
+            time.sleep(UNSAFE_RACE_WINDOW)  # widens the check-then-insert gap so the race shows
 
         if decision == rules.EnrolDecision.confirm:
             enrolment = Enrolment(
@@ -100,6 +115,8 @@ class EnrolmentService:
                 request_id=request_id,
             )
         )
-        self.session.commit()  # releases the lock
+        # Load server-set columns (created_at) before commit. A refresh after commit would open
+        # a new transaction and hold a pooled connection until the request ends.
         self.session.refresh(enrolment)
+        self.session.commit()  # releases the lock and the connection
         return EnrolmentView(enrolment, position, seats_left, waitlist_left)

@@ -2,7 +2,7 @@ PY := .venv/bin/python
 BACKEND := backend
 ALEMBIC := cd $(BACKEND) && ../.venv/bin/alembic
 
-.PHONY: venv lint format test openapi openapi-check run db-up db-down db-reset migrate migrate-check seed
+.PHONY: venv lint format test openapi openapi-check run db-up db-down db-reset migrate migrate-check seed concurrency
 
 venv:
 	python3 -m venv .venv
@@ -47,3 +47,9 @@ migrate-check:
 
 seed:
 	cd $(BACKEND) && ../.venv/bin/python scripts/seed.py
+
+# 60 simultaneous enrolments, with and without the row lock. Saves the output as evidence.
+concurrency:
+	mkdir -p evidence
+	cd $(BACKEND) && ../.venv/bin/python scripts/concurrency_check.py --mode protected | tee ../evidence/concurrency_protected.txt
+	cd $(BACKEND) && ../.venv/bin/python scripts/concurrency_check.py --mode unprotected | tee ../evidence/concurrency_unprotected.txt

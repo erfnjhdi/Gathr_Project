@@ -6,6 +6,7 @@ from app.api.deps import (
     CurrentActor,
     IdempotencyKey,
     SessionDep,
+    SettingsDep,
     WorkshopId,
     not_implemented,
 )
@@ -128,9 +129,9 @@ def enrol(
     idempotency_key: IdempotencyKey,  # accepted and validated; replay is added in A8
     actor: CurrentActor,
     session: SessionDep,
+    settings: SettingsDep,
     request: Request,
 ) -> EnrolmentOut:
-    view = EnrolmentService(session).enrol(
-        actor, workshop_id, body.accept_waitlist, request.state.request_id
-    )
+    service = EnrolmentService(session, lock_workshop=not settings.unsafe_disable_workshop_lock)
+    view = service.enrol(actor, workshop_id, body.accept_waitlist, request.state.request_id)
     return to_enrolment_out(view)

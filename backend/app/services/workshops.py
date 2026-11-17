@@ -74,8 +74,8 @@ class WorkshopService:
                 waitlist_capacity=waitlist_capacity,
             )
         )
+        self.session.refresh(workshop)  # before commit: no connection held after the commit
         self.session.commit()
-        self.session.refresh(workshop)
         return make_view(workshop, SeatCounts())
 
     def get(self, workshop_id: str) -> WorkshopView:

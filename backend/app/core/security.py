@@ -50,7 +50,7 @@ def decode_access_token(token: str, *, secret: str, algorithm: str) -> Actor:
             token,
             secret,
             algorithms=[algorithm],
-            options={"require": ["exp", "iat", "sub"], "verify_signature": True},
+            options={"require": ["exp", "iat", "sub", "role"], "verify_signature": True},
         )
         sub = claims["sub"]
         if not isinstance(sub, str):

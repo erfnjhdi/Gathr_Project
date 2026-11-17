@@ -1,0 +1,22 @@
+Concurrency check, mode: PROTECTED (workshop row lock ON)
+Date: 2026-11-17T04:16:22+00:00
+Setup: 60 students, 10 seats, waitlist capacity 10, all 60 requests released at once
+Elapsed: 0.75s
+
+HTTP results (status, type):
+  (201, 'confirmed'): 10
+  (201, 'waitlisted'): 10
+  (409, 'waitlist_full'): 40
+
+Database: {'confirmed': 10, 'waitlisted': 10}
+
+Checks:
+  [PASS] exactly 10 confirmed in the database
+  [PASS] exactly 10 waitlisted in the database
+  [PASS] 40 rejected with 409
+  [PASS] every 409 is waitlist_full or workshop_full
+  [PASS] no server errors
+  [PASS] HTTP 201 count matches the database
+  [PASS] never more confirmed than seats
+
+RESULT: CORRECT (expected for this mode)
