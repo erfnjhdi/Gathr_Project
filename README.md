@@ -14,7 +14,7 @@ Built for SOEN 387 by OmniTech.
 | Roles | `student`, `instructor`, `admin`. Checked on every protected request and re-checked against the database before privileged actions. |
 | Workshops | Instructors create workshops (title, start time, seats, waitlist capacity). Anyone can list and read them. Only counts are public, never student names. |
 | Enrolment | A student enrols. If seats remain they are confirmed. If the workshop is full they get a clear 409, or, if they agreed with `accept_waitlist`, a waitlist spot with a position. |
-| Errors | Every error is `application/problem+json` with a stable `type` and a `request_id`. |
+| Errors | Every error is `application/problem+json` with a stable `type` and a `request_id`: validation (422), bad JSON (400), unknown path (404), wrong method (405), unexpected failures (500, no internals) and database down (503 with `Retry-After`). |
 | Contract | The API is described by `openapi.json`, generated from the code and checked in CI-style tests. |
 
 Not built yet (later): cancelling, promotion from the waitlist, idempotent replay, emails, rate limiting, containers for the API, the demo frontend.
@@ -129,7 +129,7 @@ PostgreSQL must be running (`make db-up`). Tests create and use their own databa
 
 | Command | What it does |
 |---|---|
-| `make test` | Runs the whole suite (160 tests today). |
+| `make test` | Runs the whole suite (171 tests today). |
 | `REQUIRE_DB=1 make test` | Same, but fails instead of silently skipping if PostgreSQL is down. Use this before a demo. |
 | `make lint` | Style and common mistakes (ruff). |
 | `make format` | Auto-formats the code. |
@@ -144,6 +144,7 @@ What the suites cover:
 - `test_workshops_api.py`, `test_auth_api.py`, `test_security.py`: creation rules, public reads, signup, login, token tampering.
 - `test_repositories.py`, `test_constraints.py`, `test_migrations.py`: the data layer and migrations (including upgrade then downgrade).
 - `test_domain.py`: pure business rules.
+- `test_error_model.py`: every error path uses the same shape, never leaks internals or submitted values, and the database-down case.
 - `test_contract.py`, `test_architecture.py`: the published contract and the layering rules.
 
 ### Concurrency proof (later)
@@ -179,5 +180,5 @@ All settings come from environment variables or `.env` (see `.env.example`). `DA
 - Retrying an enrolment is not idempotent yet: the `Idempotency-Key` header is required but not stored, so a retry returns `409 already_enrolled`.
 - Emails are queued in the `outbox` table but nothing sends them yet.
 - Login attempts are not rate limited yet.
-- Some framework-level errors (unknown URL, wrong method, malformed JSON) still use FastAPI's default body instead of problem+json.
+- The 405 and 503 responses are real but not yet declared in `openapi.json`.
 - Only the database runs in Docker; the API runs from your virtualenv.

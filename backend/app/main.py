@@ -44,6 +44,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     app = FastAPI(lifespan=lifespan, debug=False, docs_url=None, redoc_url=None, openapi_url=None)
+    install_error_handlers(app)  # paths outside /api get the same error shape
+    app.add_middleware(RequestIdMiddleware)
     app.mount(API_PREFIX, create_api())
     return app
 
