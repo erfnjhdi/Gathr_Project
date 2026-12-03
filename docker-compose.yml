@@ -1,4 +1,4 @@
-# Dev database. The api, worker and mailhog services are added in later steps.
+# Dev database and mail catcher. The api and worker services are added in a later step.
 services:
   db:
     image: postgres:16
@@ -15,6 +15,13 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+
+  mailhog:
+    image: mailhog/mailhog
+    platform: linux/amd64  # no arm64 build; runs emulated on Apple silicon
+    ports:
+      - "127.0.0.1:1025:1025"  # SMTP
+      - "127.0.0.1:8025:8025"  # inbox UI
 
 volumes:
   gathr_pgdata:

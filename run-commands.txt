@@ -23,11 +23,20 @@ make run-unsafe
 http://127.0.0.1:8001/demo/
 
 
-# Expire overdue seat offers and promote the next student (loops every 30 s, second terminal)
+# MailHog (fake inbox) at http://127.0.0.1:8025, SMTP on 1025
+make mail-up
+make mail-down
+
+# Worker: sends queued emails and expires overdue offers (second terminal)
 make worker
+
+# One email tick, then exit
+make worker-once
 
 # One sweep tick, then exit
 make sweep
+
+# Dead emails (admin token): GET /api/admin/outbox/dead
 
 
 === CONCURRENCY ===

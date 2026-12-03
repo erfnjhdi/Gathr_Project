@@ -1,7 +1,7 @@
 """Background loop: expire overdue seat offers and promote the next student.
 
-Run with `make worker` (loop) or `make sweep` (one tick). Safe to run more than once at
-the same time: every expiry re-checks its state under the workshop lock.
+`make worker` runs this together with the email dispatcher (see worker/main.py). `make sweep`
+runs one tick on its own. Safe to run more than once at the same time.
 """
 
 import argparse

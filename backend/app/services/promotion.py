@@ -144,13 +144,15 @@ class PromotionService:
         enrolment_id: str,
         *,
         require_expired: bool = True,
+        notify_student: bool = True,
         request_id: str | None = None,
     ) -> bool:
         """Expire one offer and offer the seat to the next waiting student.
 
         Used by the sweep (require_expired=True) and by the dead-email compensation
-        (require_expired=False). The state is re-checked under the workshop lock, so two
-        overlapping callers can never promote twice. Returns True if it changed anything.
+        (require_expired=False, notify_student=False: the student never saw the offer). The
+        state is re-checked under the workshop lock, so two overlapping callers can never
+        promote twice. Returns True if it changed anything.
         """
         workshop = self.workshops.get_for_update(workshop_id)
         enrolment = self.enrolments.get(enrolment_id)
@@ -169,18 +171,19 @@ class PromotionService:
 
         enrolment.status = EnrolmentStatus.expired.value
         self.session.flush()
-        student = self.users.get(enrolment.student_id)
-        assert student is not None  # foreign key guarantees it
-        self.outbox.add(
-            Outbox(
-                id=ids.new_id(ids.OUTBOX),
-                kind="offer_expired",
-                recipient=student.email,
-                payload={"workshop_id": workshop.id, "workshop_title": workshop.title},
-                enrolment_id=enrolment.id,
-                request_id=request_id,
+        if notify_student:
+            student = self.users.get(enrolment.student_id)
+            assert student is not None  # foreign key guarantees it
+            self.outbox.add(
+                Outbox(
+                    id=ids.new_id(ids.OUTBOX),
+                    kind="offer_expired",
+                    recipient=student.email,
+                    payload={"workshop_id": workshop.id, "workshop_title": workshop.title},
+                    enrolment_id=enrolment.id,
+                    request_id=request_id,
+                )
             )
-        )
         self.promoter.fill_free_seats(workshop, now, request_id)
         self.session.commit()
         return True

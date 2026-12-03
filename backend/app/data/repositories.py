@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.data.models import Enrolment, IdempotencyKey, Outbox, User, Workshop
@@ -226,6 +226,70 @@ class OutboxRepository:
         self.session.add(row)
         self.session.flush()
         return row
+
+    def claim_due(self, now: datetime, limit: int) -> list[Outbox]:
+        """Move due pending rows to in_flight. SKIP LOCKED gives each worker different rows."""
+        rows = list(
+            self.session.scalars(
+                select(Outbox)
+                .where(Outbox.status == "pending", Outbox.next_attempt_at <= now)
+                .order_by(Outbox.next_attempt_at, Outbox.id)
+                .limit(limit)
+                .with_for_update(skip_locked=True)
+            ).all()
+        )
+        for row in rows:
+            row.status = "in_flight"
+            row.claimed_at = now
+        self.session.flush()
+        return rows
+
+    def _finish(self, outbox_id: str, **values: Any) -> bool:
+        """Update a row only while it is still in_flight (it may have been reclaimed meanwhile)."""
+        result = self.session.execute(
+            update(Outbox)
+            .where(Outbox.id == outbox_id, Outbox.status == "in_flight")
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+        return bool(result.rowcount)
+
+    def mark_sent(self, outbox_id: str, now: datetime) -> bool:
+        return self._finish(outbox_id, status="sent", sent_at=now, last_error=None)
+
+    def mark_retry(
+        self, outbox_id: str, attempts: int, next_attempt_at: datetime, error: str
+    ) -> bool:
+        return self._finish(
+            outbox_id,
+            status="pending",
+            attempts=attempts,
+            next_attempt_at=next_attempt_at,
+            last_error=error,
+        )
+
+    def mark_dead(self, outbox_id: str, attempts: int, error: str) -> bool:
+        return self._finish(outbox_id, status="dead", attempts=attempts, last_error=error)
+
+    def reclaim_stale(self, cutoff: datetime) -> int:
+        """Rows left in_flight by a crashed worker go back to pending. Counts as an attempt."""
+        result = self.session.execute(
+            update(Outbox)
+            .where(Outbox.status == "in_flight", Outbox.claimed_at < cutoff)
+            .values(status="pending", claimed_at=None, attempts=Outbox.attempts + 1)
+            .execution_options(synchronize_session=False)
+        )
+        return result.rowcount or 0
+
+    def list_dead(self, limit: int) -> list[Outbox]:
+        return list(
+            self.session.scalars(
+                select(Outbox)
+                .where(Outbox.status == "dead")
+                .order_by(Outbox.created_at.desc(), Outbox.id.desc())
+                .limit(limit)
+            ).all()
+        )
 
 
 class IdempotencyRepository:

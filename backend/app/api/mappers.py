@@ -1,8 +1,32 @@
 """Service results to API schemas. Pure field copying, no rules."""
 
-from app.api.schemas import EnrolmentOut, Roster, RosterEntry, WorkshopOut
+from app.api.schemas import (
+    DeadOutboxItem,
+    DeadOutboxList,
+    EnrolmentOut,
+    Roster,
+    RosterEntry,
+    WorkshopOut,
+)
+from app.data.models import Outbox
 from app.services.enrolments import EnrolmentView
 from app.services.workshops import RosterView, WorkshopView
+
+
+def to_dead_outbox(rows: list[Outbox]) -> DeadOutboxList:
+    return DeadOutboxList(
+        items=[
+            DeadOutboxItem(
+                id=r.id,
+                kind=r.kind,
+                recipient=r.recipient,
+                attempts=r.attempts,
+                last_error=r.last_error,
+                created_at=r.created_at,
+            )
+            for r in rows
+        ]
+    )
 
 
 def to_roster(view: RosterView) -> Roster:

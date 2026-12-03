@@ -61,9 +61,9 @@ def test_not_implemented_stub_uses_the_same_shape():
     from app.domain.enums import Role
 
     api = create_api()
-    api.dependency_overrides[get_current_actor] = lambda: Actor("usr_aaaa", Role.admin)
+    api.dependency_overrides[get_current_actor] = lambda: Actor("usr_aaaa", Role.student)
     with TestClient(api, raise_server_exceptions=False) as c:
-        assert_problem(c.get("/admin/outbox/dead"), 501, "not_implemented")
+        assert_problem(c.get("/enrolments"), 501, "not_implemented")
 
 
 def test_paths_outside_the_api_prefix_use_the_same_shape():

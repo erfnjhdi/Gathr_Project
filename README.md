@@ -4,7 +4,7 @@ Gathr is a workshop enrolment backend. Instructors publish workshops with a fixe
 
 Built for SOEN 387 by OmniTech.
 
-> Status: core product complete (accounts, workshops, enrolment, waitlist, cancel and promote, idempotent retries, deadline sweep). Emails, rate limiting and containers are next. Sections marked "later" are placeholders and are filled in as the remaining steps land.
+> Status: core product complete (accounts, workshops, enrolment, waitlist, cancel and promote, idempotent retries, deadline sweep). Emails now send. Rate limiting and containers are next. Sections marked "later" are placeholders and are filled in as the remaining steps land.
 
 ## What it does today
 
@@ -21,7 +21,7 @@ Built for SOEN 387 by OmniTech.
 | Errors | Every error is `application/problem+json` with a stable `type` and a `request_id`: validation (422), bad JSON (400), unknown path (404), wrong method (405), unexpected failures (500, no internals) and database down (503 with `Retry-After`). |
 | Contract | The API is described by `openapi.json`, generated from the code and checked in CI-style tests. |
 
-Not built yet (later): sending the emails, rate limiting, containers for the API, listing your own enrolments (`GET /enrolments`), the admin dead-letter view, the React console.
+Not built yet (later): rate limiting, containers for the API, listing your own enrolments (`GET /enrolments`), the React console.
 
 ## How it works
 
@@ -61,7 +61,18 @@ offered  --deadline passes-->  expired (the sweep)  -->  next student is offered
 
 - An offered seat still counts as taken, so nobody else can grab it while the offer is open.
 - If less than 2 hours remain before the workshop, no offer is made: the seat stays free and the instructor is told.
-- The sweep is `make worker` (loops every 30 seconds) or `make sweep` (one tick). It is safe to run twice at once: each expiry re-checks its state under the workshop lock.
+- The sweep runs inside `make worker` (every 30 seconds) or alone with `make sweep` (one tick). It is safe to run twice at once: each expiry re-checks its state under the workshop lock.
+
+### Email
+
+Every email is first written to the `outbox` table in the same transaction as the change that caused it. `make worker` sends them (SMTP to MailHog locally, Mailgun when `MAIL_BACKEND=mailgun`).
+
+- Rows are claimed with `FOR UPDATE SKIP LOCKED` and committed as `in_flight` before sending, so no lock is held during the network call and two workers never send the same row.
+- A failed send is retried quickly, then rescheduled with exponential backoff and jitter. After `MAIL_MAX_ATTEMPTS` the row is `dead`, an ALERT line is logged, and `GET /admin/outbox/dead` lists it. A permanent error (bad address, unknown template) goes dead at once.
+- If a dead email was a promotion offer, the offer is expired and the next student is offered the seat, so a seat never stays held for someone who was never told.
+- Rows left `in_flight` by a crashed worker are reclaimed on the next tick, including at boot.
+- Each message carries a stable `Message-Id` and `X-Gathr-Idempotency-Key` (the outbox id). Delivery is at least once: a crash between sending and recording it can send twice, and the stable id lets the provider or mail client spot the copy. Mailgun does not dedupe by itself.
+- See sent mail at http://127.0.0.1:8025 (`make mail-up` starts MailHog).
 
 ### Idempotency
 
@@ -177,7 +188,7 @@ PostgreSQL must be running (`make db-up`). Tests create and use their own databa
 
 | Command | What it does |
 |---|---|
-| `make test` | Runs the whole suite (259 tests today). |
+| `make test` | Runs the whole suite (317 tests today). |
 | `REQUIRE_DB=1 make test` | Same, but fails instead of silently skipping if PostgreSQL is down. Use this before a demo. |
 | `make lint` | Style and common mistakes (ruff). |
 | `make format` | Auto-formats the code. |
@@ -185,8 +196,10 @@ PostgreSQL must be running (`make db-up`). Tests create and use their own databa
 | `make migrate-check` | Fails if the models and the migrations disagree. |
 | `make run-unsafe` | Demo only: the service with the row lock off, on port 8001 (see Demo console). |
 | `make concurrency` | The 60-request concurrency proof, with and without the lock (see below). |
-| `make worker` | The sweep loop: expires overdue seat offers and promotes the next student. |
+| `make worker` | The background worker: sends queued emails and runs the deadline sweep. |
+| `make worker-once` | One email tick, then exit. |
 | `make sweep` | One sweep tick, then exit. |
+| `make mail-up` / `make mail-down` | Start or stop MailHog (inbox at http://127.0.0.1:8025). |
 
 Run one file: `cd backend && ../.venv/bin/pytest tests/test_enrolments_api.py -q`.
 
@@ -197,6 +210,9 @@ What the suites cover:
 - `test_cancel_confirm_api.py`: cancel and promote, the offer deadline and floor, confirm, and foreign ids getting 404.
 - `test_idempotency_api.py`: replay, key reuse, per-user keys, concurrent identical requests, losing a race rolls everything back.
 - `test_sweep.py`: expiring overdue offers, one promotion per freed seat, two overlapping sweeps, key purge.
+- `test_mail.py`: templates, the Mailgun and SMTP senders, error classification, header injection, the API key staying out of logs.
+- `test_outbox.py`: claiming, two workers never double-send, retries, dead-letter, compensation, stale reclaim, crashes mid-send and after send.
+- `test_admin_outbox_api.py`: the admin dead-email list and its access rules.
 - `test_workshops_api.py`, `test_auth_api.py`, `test_security.py`: creation rules, public reads, signup, login, token tampering.
 - `test_repositories.py`, `test_constraints.py`, `test_migrations.py`: the data layer and migrations (including upgrade then downgrade).
 - `test_domain.py`: pure business rules.
@@ -228,7 +244,7 @@ Gathr/
     app/
       api/        routers, schemas, error handlers, middleware
       services/   use cases (auth, workshops, enrolments, promotion, idempotency)
-      worker/     the deadline sweep (python -m app.worker.sweeper)
+      worker/     email worker and deadline sweep (python -m app.worker.main)
       domain/     pure rules, errors, roles
       data/       models, repositories, session, seed
       core/       settings, password hashing, JWT
@@ -250,7 +266,7 @@ All settings come from environment variables or `.env` (see `.env.example`). `DA
 
 - `GET /enrolments` and `GET /enrolments/{id}` (a student reading their own enrolments) are not built yet; the instructor roster and the responses to enrol, cancel and confirm show the status.
 - A confirm that arrives after the deadline but before the sweep runs is refused with `409 offer_not_available`; the offer is expired on the next sweep tick (30 seconds by default).
-- Emails are queued in the `outbox` table but nothing sends them yet.
+- No reminder email before a workshop starts.
 - Login attempts are not rate limited yet.
 - The 405 and 503 responses are real but not yet declared in `openapi.json`.
 - Only the database runs in Docker; the API runs from your virtualenv.

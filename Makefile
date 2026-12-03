@@ -2,7 +2,7 @@ PY := .venv/bin/python
 BACKEND := backend
 ALEMBIC := cd $(BACKEND) && ../.venv/bin/alembic
 
-.PHONY: venv lint format test openapi openapi-check run db-up db-down db-reset migrate migrate-check seed concurrency run-unsafe worker sweep
+.PHONY: venv lint format test openapi openapi-check run db-up db-down db-reset migrate migrate-check seed concurrency run-unsafe worker worker-once sweep mail-up mail-down
 
 venv:
 	python3 -m venv .venv
@@ -59,10 +59,21 @@ concurrency:
 run-unsafe:
 	cd $(BACKEND) && UNSAFE_DISABLE_WORKSHOP_LOCK=true ../.venv/bin/uvicorn app.main:app --port 8001
 
-# Expires overdue seat offers and promotes the next waitlisted student. Loops every 30 s.
+# Background worker: sends queued emails and expires overdue seat offers. Leave it running.
 worker:
-	cd $(BACKEND) && ../.venv/bin/python -m app.worker.sweeper
+	cd $(BACKEND) && ../.venv/bin/python -m app.worker.main
 
-# One sweep tick, then exit.
+# One tick of the email dispatcher and of the sweep, then exit.
+worker-once:
+	cd $(BACKEND) && ../.venv/bin/python -m app.worker.main --once
+
+# Only the offer sweep, one tick.
 sweep:
 	cd $(BACKEND) && ../.venv/bin/python -m app.worker.sweeper --once
+
+# MailHog catches the emails in development. Inbox: http://127.0.0.1:8025
+mail-up:
+	docker compose up -d mailhog
+
+mail-down:
+	docker compose stop mailhog

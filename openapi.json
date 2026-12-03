@@ -1349,6 +1349,7 @@
           "admin"
         ],
         "summary": "Emails that exhausted their retries (admin only)",
+        "description": "The 100 most recent. A dead promotion offer has already been expired and its seat offered to the next student.",
         "operationId": "list_dead_outbox_admin_outbox_dead_get",
         "responses": {
           "200": {

@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"  # Gathr/.env, any cwd
@@ -28,6 +28,22 @@ class Settings(BaseSettings):
     idempotency_ttl_hours: int = Field(default=24, ge=1)
     sweep_interval_seconds: int = Field(default=30, ge=1)
 
+    # Email. smtp targets MailHog in development; mailgun needs a domain and an API key.
+    mail_backend: Literal["smtp", "mailgun"] = "smtp"
+    mail_from: str = "Gathr <no-reply@gathr.example.com>"
+    smtp_host: str = "localhost"
+    smtp_port: int = 1025
+    mailgun_domain: str | None = None
+    mailgun_api_key: SecretStr | None = None
+    mailgun_base_url: str = "https://api.mailgun.net"
+    mail_timeout_seconds: float = Field(default=5.0, gt=0)
+    mail_send_attempts: int = Field(default=3, ge=1)  # quick tries per delivery
+    mail_max_attempts: int = Field(default=5, ge=1)  # deliveries before an email is dead
+    mail_backoff_base_seconds: int = Field(default=30, ge=1)
+    mail_claim_timeout_seconds: int = Field(default=120, ge=10)
+    outbox_poll_seconds: int = Field(default=2, ge=1)
+    outbox_batch_size: int = Field(default=20, ge=1, le=200)
+
     cors_origins: str = ""
 
     # Test only: lets the concurrency check show what breaks without the row lock.
@@ -45,6 +61,8 @@ class Settings(BaseSettings):
     def _no_unsafe_flags_in_production(self) -> "Settings":
         if self.env == "production" and self.unsafe_disable_workshop_lock:
             raise ValueError("UNSAFE_DISABLE_WORKSHOP_LOCK cannot be set when ENV=production.")
+        if self.mail_backend == "mailgun" and not (self.mailgun_domain and self.mailgun_api_key):
+            raise ValueError("MAIL_BACKEND=mailgun needs MAILGUN_DOMAIN and MAILGUN_API_KEY.")
         return self
 
     @property
