@@ -138,6 +138,21 @@ make run        # http://127.0.0.1:8000  (demo console at /demo/)
 
 Stop it with `Ctrl+C`. `make db-down` stops PostgreSQL and keeps the data. `make db-reset` wipes the database and rebuilds it (then run `make seed` again).
 
+### The whole stack in containers
+
+```bash
+make up         # builds the image, starts database, api, worker and MailHog
+make logs       # follow the api and worker logs
+make down       # stop everything (the data stays in its volume)
+```
+
+The api listens on http://127.0.0.1:8000 and the MailHog inbox is at http://127.0.0.1:8025. The api applies the migrations when it starts and the worker waits until the api reports ready. Both run as a non-root user from one image and print JSON logs. `JWT_SECRET` must be in `.env`. Stop the containers before using `make run`, they share port 8000. For a real deployment set `ENV=production`, which also stops serving the demo console.
+
+### Health and logs
+
+- `GET /healthz` says the process is up and touches nothing else. `GET /readyz` also checks the database and that the schema is at the latest migration (503 with the failing check when not). Both are outside `/api` and the contract.
+- Every request writes one log line (method, path, status, duration, request id). The request id is also in the `X-Request-ID` header and in every error body, and lines the worker writes about an email carry the id of the request that queued it, so one id finds the whole story. `LOG_JSON=true` gives JSON lines, the default is readable text. Query strings and headers are never logged.
+
 ## Demo console (browser)
 
 With the service running (`make run`), open **http://127.0.0.1:8000/demo/**. The page calls the real API over HTTP, same as any client.
@@ -194,7 +209,7 @@ PostgreSQL must be running (`make db-up`). Tests create and use their own databa
 
 | Command | What it does |
 |---|---|
-| `make test` | Runs the whole suite (481 tests today). |
+| `make test` | Runs the whole suite (498 tests today). |
 | `REQUIRE_DB=1 make test` | Same, but fails instead of silently skipping if PostgreSQL is down. Use this before a demo. |
 | `make lint` | Style and common mistakes (ruff). |
 | `make format` | Auto-formats the code. |
@@ -219,6 +234,7 @@ What the suites cover:
 - `test_authorization_api.py`: reading your own enrolments, foreign ids giving 404, the roster and workshop owner rules, and every protected route against missing, forged and expired tokens and stale accounts.
 - `test_input_safety.py`: oversized and odd bodies, NUL bytes, huge numbers, far-future dates, bad ids and query values, odd headers.
 - `test_rate_limit.py`: the limiter on a fake clock, then 429 on login, signup and enrol.
+- `test_observability.py`: health probes, JSON logs with request ids (including the worker's), the production switch for the demo console.
 - `test_mail.py`: templates, the Mailgun and SMTP senders, error classification, header injection, the API key staying out of logs.
 - `test_outbox.py`: claiming, two workers never double-send, retries, dead-letter, compensation, stale reclaim, crashes mid-send and after send.
 - `test_admin_outbox_api.py`: the admin dead-email list and its access rules.
@@ -262,7 +278,7 @@ Gathr/
     tests/
   openapi.json    the published API contract (generated)
   evidence/       saved outputs of `make concurrency`
-  docker-compose.yml   PostgreSQL for development
+  Dockerfile, docker-compose.yml   the image, and database, api, worker and MailHog
   Makefile        every command above
   frontend/       demo console (index.html, no build step)
 ```
@@ -278,4 +294,5 @@ All settings come from environment variables or `.env` (see `.env.example`). `DA
 - No reminder email before a workshop starts.
 - Rate limits are per process (see Limits on requests).
 - The 405 and 503 responses are real but not yet declared in `openapi.json`.
-- Only the database runs in Docker; the API runs from your virtualenv.
+- The worker has no health check of its own (it has no port); watch its logs.
+- The container image has no Node build stage until the React console exists.

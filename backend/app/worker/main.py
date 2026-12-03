@@ -11,6 +11,7 @@ import time
 from datetime import timedelta
 
 from app.core.config import Settings, get_settings
+from app.core.logging import configure_logging
 from app.data.session import get_session_factory
 from app.services.outbox import DispatchResult, OutboxDispatcher, RetryPolicy
 from app.services.promotion import OfferPolicy
@@ -43,9 +44,7 @@ def main() -> None:
     parser.add_argument("--once", action="store_true", help="one tick of each job, then exit")
     args = parser.parse_args()
     settings = get_settings()
-    logging.basicConfig(
-        level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s"
-    )
+    configure_logging(settings.log_level, settings.log_json)
 
     dispatcher = build_dispatcher(settings)
     log.info("worker started (mail backend: %s)", settings.mail_backend)

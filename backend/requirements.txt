@@ -9,5 +9,4 @@ PyJWT==2.15.1
 argon2-cffi==25.1.0
 httpx==0.28.1
 tenacity==9.2.1
-slowapi==0.1.10
 structlog==26.1.0

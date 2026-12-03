@@ -2,7 +2,7 @@ PY := .venv/bin/python
 BACKEND := backend
 ALEMBIC := cd $(BACKEND) && ../.venv/bin/alembic
 
-.PHONY: venv lint format test openapi openapi-check run db-up db-down db-reset migrate migrate-check seed concurrency run-unsafe worker worker-once sweep mail-up mail-down
+.PHONY: venv lint format test openapi openapi-check run db-up db-down db-reset migrate migrate-check seed concurrency run-unsafe worker worker-once sweep mail-up mail-down up down logs
 
 venv:
 	python3 -m venv .venv
@@ -25,6 +25,16 @@ openapi-check:
 
 run:
 	cd $(BACKEND) && ../.venv/bin/uvicorn app.main:app --reload
+
+# The whole stack in containers: api, worker, database, MailHog.
+up:
+	docker compose up -d --build --wait
+
+down:
+	docker compose down
+
+logs:
+	docker compose logs -f api worker
 
 db-up:
 	docker compose up -d --wait db

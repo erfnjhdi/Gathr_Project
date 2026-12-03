@@ -1,6 +1,8 @@
 import re
 import secrets
+import time
 
+import structlog
 from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -12,8 +14,16 @@ from app.api.errors import ProblemType
 SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 
 
+access_log = structlog.get_logger("gathr.access")
+PROBE_PATHS = {"/healthz", "/readyz"}
+
+
 class RequestIdMiddleware:
-    """Gives every request a correlation id: `scope["state"]["request_id"]` and X-Request-ID."""
+    """Gives every request a correlation id and logs it.
+
+    The id is in `scope["state"]["request_id"]`, the X-Request-ID header, the error body and
+    (bound to a contextvar) every log line written while the request is handled.
+    """
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -32,13 +42,30 @@ class RequestIdMiddleware:
         incoming = dict(scope["headers"]).get(b"x-request-id", b"").decode("latin-1")
         request_id = incoming if SAFE_REQUEST_ID.match(incoming) else f"req_{secrets.token_hex(6)}"
         scope.setdefault("state", {})["request_id"] = request_id
+        structlog.contextvars.clear_contextvars()
+        structlog.contextvars.bind_contextvars(request_id=request_id)
+
+        status = 500  # what the client sees if the app dies before answering
+        started = time.perf_counter()
 
         async def send_with_id(message: Message) -> None:
+            nonlocal status
             if message["type"] == "http.response.start":
+                status = message["status"]
                 MutableHeaders(scope=message)["X-Request-ID"] = request_id
             await send(message)
 
-        await self.app(scope, receive, send_with_id)
+        try:
+            await self.app(scope, receive, send_with_id)
+        finally:
+            quiet = scope["path"] in PROBE_PATHS  # orchestrator polls would drown the log
+            (access_log.debug if quiet else access_log.info)(
+                "request",
+                method=scope["method"],
+                path=scope["path"],
+                status=status,
+                duration_ms=round((time.perf_counter() - started) * 1000, 1),
+            )
 
 
 MAX_BODY_BYTES = 64 * 1024  # every real request body here is a few hundred bytes

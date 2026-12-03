@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import structlog
 from sqlalchemy.orm import Session
 from tenacity import (
     Retrying,
@@ -95,11 +96,14 @@ class OutboxDispatcher:
     def run_once(self) -> DispatchResult:
         reclaimed = self.reclaim_stale()
         sent = retried = dead = 0
-        for claimed in self.claim_batch():
-            outcome = self._deliver(claimed)
-            sent += outcome == "sent"
-            retried += outcome == "retry"
-            dead += outcome == "dead"
+        try:
+            for claimed in self.claim_batch():
+                outcome = self._deliver(claimed)
+                sent += outcome == "sent"
+                retried += outcome == "retry"
+                dead += outcome == "dead"
+        finally:
+            structlog.contextvars.clear_contextvars()
         return DispatchResult(sent, retried, dead, reclaimed)
 
     def reclaim_stale(self) -> int:
@@ -134,6 +138,9 @@ class OutboxDispatcher:
     # ---- one row ----
 
     def _deliver(self, c: Claimed) -> str:
+        # Lines logged for this email carry the request id of the request that queued it.
+        structlog.contextvars.clear_contextvars()
+        structlog.contextvars.bind_contextvars(outbox_id=c.id, request_id=c.request_id)
         if c.attempts >= self.policy.max_attempts:  # keeps crashing the worker: stop retrying
             return self._fail(c, SendError("retry budget exhausted", retryable=False))
         try:

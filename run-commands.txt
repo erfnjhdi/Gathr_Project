@@ -23,6 +23,15 @@ make run-unsafe
 http://127.0.0.1:8001/demo/
 
 
+# Whole stack in containers (db, api, worker, MailHog). Stop it before `make run`.
+make up
+make logs
+make down
+
+# Probes
+curl localhost:8000/healthz
+curl localhost:8000/readyz
+
 # MailHog (fake inbox) at http://127.0.0.1:8025, SMTP on 1025
 make mail-up
 make mail-down

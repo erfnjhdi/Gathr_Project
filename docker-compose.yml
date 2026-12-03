@@ -1,5 +1,41 @@
-# Dev database and mail catcher. The api and worker services are added in a later step.
+# The whole stack: `make up` builds and starts it, `make down` stops it. For day-to-day
+# development, `make db-up` (database only) plus `make run` and `make worker` is faster.
+# Needs JWT_SECRET in .env (or the environment). Mail goes to MailHog, inbox at :8025.
+x-app-env: &app-env
+  DATABASE_URL: postgresql+psycopg://gathr:gathr@db:5432/gathr
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  ENV: ${ENV:-development}  # production also turns the demo console off
+  LOG_JSON: "true"
+  SMTP_HOST: mailhog
+  SEED_PASSWORD: ${SEED_PASSWORD:-}
+
 services:
+  api:
+    build: .
+    environment: *app-env
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  # Sends queued emails and sweeps expired offers. Starts after the api, which migrates the schema.
+  worker:
+    build: .
+    command: ["python", "-m", "app.worker.main"]
+    environment: *app-env
+    depends_on:
+      api:
+        condition: service_healthy
+      mailhog:
+        condition: service_started
+
   db:
     image: postgres:16
     environment:

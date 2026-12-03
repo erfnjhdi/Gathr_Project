@@ -15,6 +15,7 @@ class Settings(BaseSettings):
 
     env: Literal["development", "production"] = "development"
     log_level: str = "INFO"
+    log_json: bool = False  # JSON lines for deployment, readable text for development
 
     # Required, no defaults on purpose.
     database_url: str

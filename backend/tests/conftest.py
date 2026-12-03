@@ -55,6 +55,12 @@ def engine(migrated_url: str):
     eng.dispose()
 
 
+@pytest.fixture(autouse=True)
+def _keep_test_logging(monkeypatch):
+    """App startup must not replace the log handlers pytest installed (caplog, capsys)."""
+    monkeypatch.setattr("app.main.configure_logging", lambda *args, **kwargs: None)
+
+
 @pytest.fixture
 def settings() -> Settings:
     return Settings(

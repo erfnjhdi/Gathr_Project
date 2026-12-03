@@ -5,12 +5,15 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
 
+from app.api import health
 from app.api.error_handlers import install_error_handlers
 from app.api.middleware import BodyLimitMiddleware, RequestIdMiddleware
 from app.api.openapi import TAGS, install_openapi
 from app.api.routers import admin, auth, enrolments, workshops
 from app.core.config import get_settings
+from app.core.logging import configure_logging
 
 API_PREFIX = "/api"
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -46,15 +49,27 @@ def create_api() -> FastAPI:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    get_settings()  # fail loudly at startup if required env vars are missing
+    settings = get_settings()  # fail loudly at startup if required env vars are missing
+    configure_logging(settings.log_level, settings.log_json)
     yield
+
+
+def demo_console_enabled() -> bool:
+    """The demo console and test evidence are a development tool, never served in production."""
+    try:
+        return get_settings().env != "production"
+    except ValidationError:  # settings missing: startup will fail loudly, tests keep the demo
+        return True
 
 
 def create_app() -> FastAPI:
     app = FastAPI(lifespan=lifespan, debug=False, docs_url=None, redoc_url=None, openapi_url=None)
     install_error_handlers(app)  # paths outside /api get the same error shape
     app.add_middleware(RequestIdMiddleware)
+    app.include_router(health.router)
     app.mount(API_PREFIX, create_api())
+    if not demo_console_enabled():
+        return app
     # Demo console and saved evidence, same origin as the API (so no CORS needed).
     if EVIDENCE_DIR.is_dir():
         app.mount("/demo/evidence", StaticFiles(directory=EVIDENCE_DIR), name="evidence")
