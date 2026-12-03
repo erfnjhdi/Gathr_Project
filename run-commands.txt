@@ -23,6 +23,13 @@ make run-unsafe
 http://127.0.0.1:8001/demo/
 
 
+# Expire overdue seat offers and promote the next student (loops every 30 s, second terminal)
+make worker
+
+# One sweep tick, then exit
+make sweep
+
+
 === CONCURRENCY ===
 
 # 60 simultaneous enrolments, lock ON then lock OFF; saves results to evidence/
@@ -71,6 +78,15 @@ cd backend && ../.venv/bin/pytest -v tests/test_contract.py tests/test_error_mod
 
 # Domain rules, seats, waitlist, workshops
 cd backend && ../.venv/bin/pytest -v tests/test_domain.py tests/test_enrolments_api.py tests/test_workshops_api.py
+
+# Edit and cancel workshops, roster, cancel and confirm, waitlist promotion
+cd backend && ../.venv/bin/pytest -v tests/test_workshop_management_api.py tests/test_cancel_confirm_api.py
+
+# Idempotent retries (replay, key reuse, concurrent duplicates)
+cd backend && ../.venv/bin/pytest -v tests/test_idempotency_api.py
+
+# Deadline sweep (expired offers, no double promotion)
+cd backend && ../.venv/bin/pytest -v tests/test_sweep.py
 
 # Data layer, constraints, migrations
 cd backend && ../.venv/bin/pytest -v tests/test_repositories.py tests/test_constraints.py tests/test_migrations.py

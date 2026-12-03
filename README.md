@@ -4,7 +4,7 @@ Gathr is a workshop enrolment backend. Instructors publish workshops with a fixe
 
 Built for SOEN 387 by OmniTech.
 
-> Status: Week 9 demo. This README covers what exists today (accounts, login, workshops, enrolment with waitlist). Sections marked "later" are placeholders and are filled in as the remaining steps land.
+> Status: core product complete (accounts, workshops, enrolment, waitlist, cancel and promote, idempotent retries, deadline sweep). Emails, rate limiting and containers are next. Sections marked "later" are placeholders and are filled in as the remaining steps land.
 
 ## What it does today
 
@@ -14,10 +14,14 @@ Built for SOEN 387 by OmniTech.
 | Roles | `student`, `instructor`, `admin`. Checked on every protected request and re-checked against the database before privileged actions. |
 | Workshops | Instructors create workshops (title, start time, seats, waitlist capacity). Anyone can list and read them. Only counts are public, never student names. |
 | Enrolment | A student enrols. If seats remain they are confirmed. If the workshop is full they get a clear 409, or, if they agreed with `accept_waitlist`, a waitlist spot with a position. |
+| Cancel and promote | A student (or the workshop's instructor) cancels an enrolment. The freed seat is offered to the longest-waiting student in the same transaction, with a deadline of 24 hours or the time left before the workshop, whichever is shorter. |
+| Confirm an offer | The promoted student confirms with `POST /enrolments/{id}/confirmation`. If they do not before the deadline, the sweep expires the offer and offers the seat to the next student. |
+| Manage workshops | The owning instructor edits the title and waitlist capacity, cancels the workshop (cancels every enrolment and queues emails) and reads the roster. Anyone else gets 404. |
+| Safe retries | `Idempotency-Key` on enrol and confirm: repeating the same request returns the original result with 200 instead of acting twice. |
 | Errors | Every error is `application/problem+json` with a stable `type` and a `request_id`: validation (422), bad JSON (400), unknown path (404), wrong method (405), unexpected failures (500, no internals) and database down (503 with `Retry-After`). |
 | Contract | The API is described by `openapi.json`, generated from the code and checked in CI-style tests. |
 
-Not built yet (later): cancelling, promotion from the waitlist, idempotent replay, emails, rate limiting, containers for the API, the React console.
+Not built yet (later): sending the emails, rate limiting, containers for the API, listing your own enrolments (`GET /enrolments`), the admin dead-letter view, the React console.
 
 ## How it works
 
@@ -44,6 +48,33 @@ Enrolling is one database transaction:
 4. Commit once, which releases the lock.
 
 Database unique indexes sit behind this as a safety net, not as the main mechanism.
+
+Cancelling, confirming an offer and the sweep use the same lock, so a freed seat reaches the waitlist head exactly once, whoever freed it.
+
+### The waitlist refill
+
+```
+cancel (or an offer expires)  ->  seat freed  ->  head of the waitlist becomes "offered"
+offered  --confirm before the deadline-->  confirmed
+offered  --deadline passes-->  expired (the sweep)  -->  next student is offered the seat
+```
+
+- An offered seat still counts as taken, so nobody else can grab it while the offer is open.
+- If less than 2 hours remain before the workshop, no offer is made: the seat stays free and the instructor is told.
+- The sweep is `make worker` (loops every 30 seconds) or `make sweep` (one tick). It is safe to run twice at once: each expiry re-checks its state under the workshop lock.
+
+### Idempotency
+
+Send a unique `Idempotency-Key` with each enrol or confirm. The key is stored with a fingerprint of the request and the response, in the same transaction as the change.
+
+| Retry | Result |
+|---|---|
+| same key, same request | `200` with the original response, nothing changes |
+| same key, different request (other body, other workshop, other operation) | `422 idempotency_key_reuse` |
+| same key used by two different users | independent, never shared |
+| earlier attempt failed (for example 409 full) | not remembered, so the retry is evaluated again |
+
+Keys older than 24 hours are purged by the sweep.
 
 Seat maths: `seats_remaining = seats_total - confirmed - offered`. A waitlist position is never stored, it is computed from arrival order when read.
 
@@ -146,7 +177,7 @@ PostgreSQL must be running (`make db-up`). Tests create and use their own databa
 
 | Command | What it does |
 |---|---|
-| `make test` | Runs the whole suite (181 tests today). |
+| `make test` | Runs the whole suite (259 tests today). |
 | `REQUIRE_DB=1 make test` | Same, but fails instead of silently skipping if PostgreSQL is down. Use this before a demo. |
 | `make lint` | Style and common mistakes (ruff). |
 | `make format` | Auto-formats the code. |
@@ -154,12 +185,18 @@ PostgreSQL must be running (`make db-up`). Tests create and use their own databa
 | `make migrate-check` | Fails if the models and the migrations disagree. |
 | `make run-unsafe` | Demo only: the service with the row lock off, on port 8001 (see Demo console). |
 | `make concurrency` | The 60-request concurrency proof, with and without the lock (see below). |
+| `make worker` | The sweep loop: expires overdue seat offers and promotes the next student. |
+| `make sweep` | One sweep tick, then exit. |
 
 Run one file: `cd backend && ../.venv/bin/pytest tests/test_enrolments_api.py -q`.
 
 What the suites cover:
 
 - `test_enrolments_api.py`: seats, waitlist order, full and waitlist-full, duplicates, roles, closed workshops, emails queued in the same transaction, the workshop row really being locked.
+- `test_workshop_management_api.py`: edit, cancel a workshop, roster, owner-only rules, lowering the waitlist capacity never evicts.
+- `test_cancel_confirm_api.py`: cancel and promote, the offer deadline and floor, confirm, and foreign ids getting 404.
+- `test_idempotency_api.py`: replay, key reuse, per-user keys, concurrent identical requests, losing a race rolls everything back.
+- `test_sweep.py`: expiring overdue offers, one promotion per freed seat, two overlapping sweeps, key purge.
 - `test_workshops_api.py`, `test_auth_api.py`, `test_security.py`: creation rules, public reads, signup, login, token tampering.
 - `test_repositories.py`, `test_constraints.py`, `test_migrations.py`: the data layer and migrations (including upgrade then downgrade).
 - `test_domain.py`: pure business rules.
@@ -190,7 +227,8 @@ Gathr/
   backend/
     app/
       api/        routers, schemas, error handlers, middleware
-      services/   use cases (auth, workshops, enrolments)
+      services/   use cases (auth, workshops, enrolments, promotion, idempotency)
+      worker/     the deadline sweep (python -m app.worker.sweeper)
       domain/     pure rules, errors, roles
       data/       models, repositories, session, seed
       core/       settings, password hashing, JWT
@@ -210,7 +248,8 @@ All settings come from environment variables or `.env` (see `.env.example`). `DA
 
 ## Known limits today
 
-- Retrying an enrolment is not idempotent yet: the `Idempotency-Key` header is required but not stored, so a retry returns `409 already_enrolled`.
+- `GET /enrolments` and `GET /enrolments/{id}` (a student reading their own enrolments) are not built yet; the instructor roster and the responses to enrol, cancel and confirm show the status.
+- A confirm that arrives after the deadline but before the sweep runs is refused with `409 offer_not_available`; the offer is expired on the next sweep tick (30 seconds by default).
 - Emails are queued in the `outbox` table but nothing sends them yet.
 - Login attempts are not rate limited yet.
 - The 405 and 503 responses are real but not yet declared in `openapi.json`.

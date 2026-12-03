@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from datetime import timedelta
 from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Path
@@ -11,6 +12,8 @@ from app.core.security import decode_access_token
 from app.data.session import get_session_factory
 from app.domain.actor import Actor
 from app.domain.errors import Unauthorized
+from app.services.enrolments import EnrolmentService
+from app.services.promotion import OfferPolicy
 
 # Declares the bearer scheme in the contract and extracts the token.
 bearer = HTTPBearer(auto_error=False, scheme_name="bearerAuth", bearerFormat="JWT")
@@ -37,6 +40,20 @@ def get_current_actor(
 SessionDep = Annotated[Session, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 CurrentActor = Annotated[Actor, Depends(get_current_actor)]
+
+
+def get_enrolment_service(session: SessionDep, settings: SettingsDep) -> EnrolmentService:
+    return EnrolmentService(
+        session,
+        lock_workshop=not settings.unsafe_disable_workshop_lock,
+        policy=OfferPolicy(
+            window=timedelta(hours=settings.offer_window_hours),
+            floor=timedelta(minutes=settings.offer_floor_minutes),
+        ),
+    )
+
+
+EnrolmentSvc = Annotated[EnrolmentService, Depends(get_enrolment_service)]
 
 IdempotencyKey = Annotated[
     str,

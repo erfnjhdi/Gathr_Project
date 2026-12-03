@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     offer_window_hours: int = Field(default=24, ge=1)
     offer_floor_minutes: int = Field(default=120, ge=0)
     idempotency_ttl_hours: int = Field(default=24, ge=1)
+    sweep_interval_seconds: int = Field(default=30, ge=1)
 
     cors_origins: str = ""
 

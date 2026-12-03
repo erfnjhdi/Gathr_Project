@@ -1,17 +1,16 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, Response
 
 from app.api.deps import (
     CurrentActor,
+    EnrolmentSvc,
     IdempotencyKey,
     SessionDep,
-    SettingsDep,
     WorkshopId,
-    not_implemented,
 )
 from app.api.errors import R400, R401, R403, R404, R422, R429, R500, problem_response
-from app.api.mappers import to_enrolment_out, to_workshop_out
+from app.api.mappers import to_enrolment_out, to_roster, to_workshop_out
 from app.api.schemas import (
     EnrolmentCreate,
     EnrolmentOut,
@@ -22,7 +21,7 @@ from app.api.schemas import (
     WorkshopUpdate,
 )
 from app.domain.enums import WorkshopSort
-from app.services.enrolments import EnrolmentService
+from app.services.idempotency import Replay
 from app.services.workshops import WorkshopService
 
 router = APIRouter(prefix="/workshops", tags=["workshops"])
@@ -79,12 +78,24 @@ def get_workshop(workshop_id: WorkshopId, session: SessionDep) -> WorkshopOut:
     "/{workshop_id}",
     response_model=WorkshopOut,
     summary="Update a workshop (owning instructor only)",
-    responses={**R400, **R401, **R403, **R404, **R422, **R429, **R500},
+    description="Title and waitlist capacity only. Lowering the capacity below the current "
+    "waitlist never removes anyone; it only blocks new joins. 409 workshop_closed if cancelled.",
+    responses={
+        409: problem_response("workshop_closed."),
+        **R400,
+        **R401,
+        **R403,
+        **R404,
+        **R422,
+        **R429,
+        **R500,
+    },
 )
 def update_workshop(
-    workshop_id: WorkshopId, body: WorkshopUpdate, actor: CurrentActor
+    workshop_id: WorkshopId, body: WorkshopUpdate, actor: CurrentActor, session: SessionDep
 ) -> WorkshopOut:
-    not_implemented()
+    view = WorkshopService(session).update(actor, workshop_id, body.title, body.waitlist_capacity)
+    return to_workshop_out(view)
 
 
 @router.delete(
@@ -92,21 +103,25 @@ def update_workshop(
     response_model=WorkshopOut,
     summary="Cancel a workshop (owning instructor only)",
     description="Cancels every active enrolment and queues cancellation emails. "
-    "Returns the workshop with status cancelled.",
+    "Returns the workshop with status cancelled. Repeating the call changes nothing.",
     responses={**R401, **R403, **R404, **R422, **R429, **R500},
 )
-def cancel_workshop(workshop_id: WorkshopId, actor: CurrentActor) -> WorkshopOut:
-    not_implemented()
+def cancel_workshop(
+    workshop_id: WorkshopId, actor: CurrentActor, session: SessionDep, request: Request
+) -> WorkshopOut:
+    view = WorkshopService(session).cancel(actor, workshop_id, request.state.request_id)
+    return to_workshop_out(view)
 
 
 @router.get(
     "/{workshop_id}/enrolments",
     response_model=Roster,
     summary="Roster (owning instructor only)",
+    description="Confirmed and offered students first, then the waitlist in order.",
     responses={**R401, **R403, **R404, **R422, **R429, **R500},
 )
-def get_roster(workshop_id: WorkshopId, actor: CurrentActor) -> Roster:
-    not_implemented()
+def get_roster(workshop_id: WorkshopId, actor: CurrentActor, session: SessionDep) -> Roster:
+    return to_roster(WorkshopService(session).roster(actor, workshop_id))
 
 
 @router.post(
@@ -133,12 +148,16 @@ def get_roster(workshop_id: WorkshopId, actor: CurrentActor) -> Roster:
 def enrol(
     workshop_id: WorkshopId,
     body: EnrolmentCreate,
-    idempotency_key: IdempotencyKey,  # accepted and validated; replay is added in A8
+    idempotency_key: IdempotencyKey,
     actor: CurrentActor,
-    session: SessionDep,
-    settings: SettingsDep,
+    service: EnrolmentSvc,
     request: Request,
+    response: Response,
 ) -> EnrolmentOut:
-    service = EnrolmentService(session, lock_workshop=not settings.unsafe_disable_workshop_lock)
-    view = service.enrol(actor, workshop_id, body.accept_waitlist, request.state.request_id)
-    return to_enrolment_out(view)
+    result = service.enrol(
+        actor, workshop_id, body.accept_waitlist, request.state.request_id, idempotency_key
+    )
+    if isinstance(result, Replay):
+        response.status_code = 200
+        return EnrolmentOut.model_validate(result.body)
+    return to_enrolment_out(result)

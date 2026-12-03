@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 from app.domain.enums import EnrolmentStatus, Role, WorkshopStatus
 
@@ -59,6 +59,14 @@ class WorkshopUpdate(Schema):
 
     title: str | None = Field(default=None, min_length=1, max_length=120)
     waitlist_capacity: int | None = Field(default=None, ge=0, le=20)
+
+    @model_validator(mode="after")
+    def _at_least_one_real_value(self) -> "WorkshopUpdate":
+        if not self.model_fields_set:
+            raise ValueError("Send at least one of: title, waitlist_capacity.")
+        if any(getattr(self, name) is None for name in self.model_fields_set):
+            raise ValueError("Fields may be omitted but not null.")
+        return self
 
 
 class WorkshopOut(Schema):

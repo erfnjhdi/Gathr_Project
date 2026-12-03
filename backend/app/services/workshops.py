@@ -4,17 +4,18 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
-from app.data.models import Workshop
+from app.data.models import Outbox, Workshop
 from app.data.repositories import (
     EnrolmentRepository,
+    OutboxRepository,
     SeatCounts,
     UserRepository,
     WorkshopRepository,
 )
 from app.domain import authz, ids, rules
 from app.domain.actor import Actor
-from app.domain.enums import Role, WorkshopSort
-from app.domain.errors import NotFound, ValidationFailed
+from app.domain.enums import EnrolmentStatus, Role, WorkshopSort, WorkshopStatus
+from app.domain.errors import NotFound, ValidationFailed, WorkshopClosed
 from app.services.identity import load_current_user
 
 
@@ -29,6 +30,24 @@ class WorkshopView:
     workshop: Workshop
     seats_remaining: int
     waitlist_remaining: int
+
+
+@dataclass(frozen=True)
+class RosterRow:
+    """Plain values, so nothing touches the session after the transaction ends."""
+
+    enrolment_id: str
+    student_id: str
+    student_name: str
+    status: str
+    waitlist_position: int | None
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class RosterView:
+    workshop_id: str
+    rows: list[RosterRow]
 
 
 def make_view(workshop: Workshop, counts: SeatCounts) -> WorkshopView:
@@ -48,6 +67,7 @@ class WorkshopService:
         self.users = UserRepository(session)
         self.workshops = WorkshopRepository(session)
         self.enrolments = EnrolmentRepository(session)
+        self.outbox = OutboxRepository(session)
 
     def create(
         self,
@@ -77,6 +97,93 @@ class WorkshopService:
         self.session.refresh(workshop)  # before commit: no connection held after the commit
         self.session.commit()
         return make_view(workshop, SeatCounts())
+
+    def update(
+        self,
+        actor: Actor,
+        workshop_id: str,
+        title: str | None,
+        waitlist_capacity: int | None,
+    ) -> WorkshopView:
+        """Owning instructor only. Lowering the waitlist capacity never evicts anyone."""
+        workshop = self._lock_owned(actor, workshop_id)
+        if workshop.status != WorkshopStatus.published.value:
+            raise WorkshopClosed("A cancelled workshop cannot be edited.")
+        if title is not None:
+            title = title.strip()
+            if not title:
+                raise ValidationFailed("title must not be blank.")
+            workshop.title = title
+        if waitlist_capacity is not None:
+            workshop.waitlist_capacity = waitlist_capacity
+        self.session.flush()
+        view = make_view(workshop, self.enrolments.counts(workshop.id))
+        self.session.commit()
+        return view
+
+    def cancel(self, actor: Actor, workshop_id: str, request_id: str | None = None) -> WorkshopView:
+        """Cancel the workshop and every active enrolment, queueing one email per student.
+
+        Repeating the call on a cancelled workshop changes nothing.
+        """
+        workshop = self._lock_owned(actor, workshop_id)
+        if workshop.status != WorkshopStatus.cancelled.value:
+            workshop.status = WorkshopStatus.cancelled.value
+            for enrolment, student in self.enrolments.active_with_students(workshop.id):
+                enrolment.status = EnrolmentStatus.cancelled.value
+                enrolment.promotion_deadline = None
+                self.outbox.add(
+                    Outbox(
+                        id=ids.new_id(ids.OUTBOX),
+                        kind="workshop_cancelled",
+                        recipient=student.email,
+                        payload={"workshop_id": workshop.id, "workshop_title": workshop.title},
+                        enrolment_id=enrolment.id,
+                        request_id=request_id,
+                    )
+                )
+            self.session.flush()
+        view = make_view(workshop, self.enrolments.counts(workshop.id))
+        self.session.commit()
+        return view
+
+    def roster(self, actor: Actor, workshop_id: str) -> RosterView:
+        """Owning instructor only: confirmed and offered students, then the waitlist in order."""
+        authz.require_role(actor, Role.instructor)
+        load_current_user(self.users, actor)
+        workshop = self.workshops.get(workshop_id)
+        if workshop is None:
+            raise NotFound("Workshop not found.")
+        authz.assert_can_manage_workshop(actor, workshop.instructor_id)
+        rows = self.enrolments.active_with_students(workshop.id)
+        waiting = EnrolmentStatus.waitlisted.value
+        holders = [(None, r) for r in rows if r[0].status != waiting]
+        queue = sorted((r for r in rows if r[0].status == waiting), key=lambda r: r[0].waitlist_seq)
+        ordered = holders + list(enumerate(queue, start=1))
+        entries = [
+            RosterRow(
+                enrolment_id=e.id,
+                student_id=u.id,
+                student_name=u.name,
+                status=e.status,
+                waitlist_position=position,
+                created_at=e.created_at,
+            )
+            for position, (e, u) in ordered
+        ]
+        workshop_id = workshop.id
+        self.session.rollback()  # read only: release the connection
+        return RosterView(workshop_id, entries)
+
+    def _lock_owned(self, actor: Actor, workshop_id: str) -> Workshop:
+        """Role check, identity re-check, then the workshop row lock and the ownership check."""
+        authz.require_role(actor, Role.instructor)
+        load_current_user(self.users, actor)
+        workshop = self.workshops.get_for_update(workshop_id)
+        if workshop is None:
+            raise NotFound("Workshop not found.")
+        authz.assert_can_manage_workshop(actor, workshop.instructor_id)  # foreign id: 404
+        return workshop
 
     def get(self, workshop_id: str) -> WorkshopView:
         workshop = self.workshops.get(workshop_id)

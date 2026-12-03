@@ -1,8 +1,25 @@
 """Service results to API schemas. Pure field copying, no rules."""
 
-from app.api.schemas import EnrolmentOut, WorkshopOut
+from app.api.schemas import EnrolmentOut, Roster, RosterEntry, WorkshopOut
 from app.services.enrolments import EnrolmentView
-from app.services.workshops import WorkshopView
+from app.services.workshops import RosterView, WorkshopView
+
+
+def to_roster(view: RosterView) -> Roster:
+    return Roster(
+        workshop_id=view.workshop_id,
+        items=[
+            RosterEntry(
+                enrolment_id=r.enrolment_id,
+                student_id=r.student_id,
+                student_name=r.student_name,
+                status=r.status,
+                waitlist_position=r.waitlist_position,
+                created_at=r.created_at,
+            )
+            for r in view.rows
+        ],
+    )
 
 
 def to_workshop_out(view: WorkshopView) -> WorkshopOut:

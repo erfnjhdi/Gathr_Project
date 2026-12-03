@@ -2,7 +2,7 @@ PY := .venv/bin/python
 BACKEND := backend
 ALEMBIC := cd $(BACKEND) && ../.venv/bin/alembic
 
-.PHONY: venv lint format test openapi openapi-check run db-up db-down db-reset migrate migrate-check seed concurrency run-unsafe
+.PHONY: venv lint format test openapi openapi-check run db-up db-down db-reset migrate migrate-check seed concurrency run-unsafe worker sweep
 
 venv:
 	python3 -m venv .venv
@@ -58,3 +58,11 @@ concurrency:
 # page's concurrency scenarios against http://127.0.0.1:8001/demo/ to watch them fail.
 run-unsafe:
 	cd $(BACKEND) && UNSAFE_DISABLE_WORKSHOP_LOCK=true ../.venv/bin/uvicorn app.main:app --port 8001
+
+# Expires overdue seat offers and promotes the next waitlisted student. Loops every 30 s.
+worker:
+	cd $(BACKEND) && ../.venv/bin/python -m app.worker.sweeper
+
+# One sweep tick, then exit.
+sweep:
+	cd $(BACKEND) && ../.venv/bin/python -m app.worker.sweeper --once

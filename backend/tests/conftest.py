@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from alembic import command
@@ -9,7 +10,9 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_session
 from app.core.config import Settings, get_settings
+from app.domain.enums import Role
 from app.main import create_api
+from tests.api_helpers import auth, make_account
 from tests.helpers import alembic_config, ensure_database, reset_schema
 
 DEFAULT_TEST_URL = "postgresql+psycopg://gathr:gathr@localhost:5432/gathr_test"
@@ -90,3 +93,44 @@ def session(engine):
     with Session(engine) as s:
         yield s
         s.rollback()
+
+
+@pytest.fixture
+def instructor_user(session):
+    return make_account(session, Role.instructor)
+
+
+@pytest.fixture
+def instructor_headers(instructor_user, settings) -> dict:
+    return auth(instructor_user, settings)
+
+
+@pytest.fixture
+def make_workshop_api(client, instructor_headers):
+    """Creates a workshop through the API as the test's instructor."""
+
+    def _make(seats: int = 2, waitlist: int = 2) -> str:
+        r = client.post(
+            "/workshops",
+            json={
+                "title": "Pottery",
+                "starts_at": (datetime.now(timezone.utc) + timedelta(days=7)).isoformat(),
+                "seats_total": seats,
+                "waitlist_capacity": waitlist,
+            },
+            headers=instructor_headers,
+        )
+        assert r.status_code == 201, r.text
+        return r.json()["id"]
+
+    return _make
+
+
+@pytest.fixture
+def student_headers(session, settings):
+    """A new student per call, so one test can use several."""
+
+    def _make() -> dict:
+        return auth(make_account(session, Role.student), settings)
+
+    return _make

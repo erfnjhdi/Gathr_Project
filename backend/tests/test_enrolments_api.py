@@ -3,82 +3,12 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import func, select, text
 
-from app.api.errors import Problem
 from app.api.schemas import EnrolmentOut
-from app.core.security import create_access_token, hash_password
-from app.data.models import Enrolment, Outbox, User, Workshop
+from app.data.models import Enrolment, Outbox, Workshop
 from app.data.repositories import OutboxRepository
-from app.domain import ids
-from app.domain.actor import Actor
 from app.domain.enums import Role
+from tests.api_helpers import KEY, auth, enrol, make_account, new_key, problem
 from tests.helpers import make_enrolment
-
-KEY = {"Idempotency-Key": "8c1f2e40-5b9a-4d2c-91ab-7e0d3f6a1b22"}
-
-
-def make_account(session, role: Role) -> User:
-    user = User(
-        id=ids.new_id(ids.USER),
-        email=f"{role.value}-{ids.new_id('x')}@example.com",
-        name=role.value.title(),
-        password_hash=hash_password("correct-horse-battery"),
-        role=role.value,
-    )
-    session.add(user)
-    session.commit()
-    return user
-
-
-def auth(user: User, settings) -> dict:
-    token = create_access_token(
-        Actor(user.id, Role(user.role)),
-        secret=settings.jwt_secret,
-        algorithm="HS256",
-        ttl_seconds=900,
-    )
-    return {"Authorization": f"Bearer {token}", **KEY}
-
-
-@pytest.fixture
-def make_workshop_api(client, session, settings):
-    """Creates a workshop through the API as a fresh instructor."""
-    instructor = make_account(session, Role.instructor)
-
-    def _make(seats: int = 2, waitlist: int = 2) -> str:
-        r = client.post(
-            "/workshops",
-            json={
-                "title": "Pottery",
-                "starts_at": (datetime.now(timezone.utc) + timedelta(days=7)).isoformat(),
-                "seats_total": seats,
-                "waitlist_capacity": waitlist,
-            },
-            headers=auth(instructor, settings),
-        )
-        assert r.status_code == 201, r.text
-        return r.json()["id"]
-
-    return _make
-
-
-@pytest.fixture
-def student_headers(session, settings):
-    """A new student per call, so one test can use several."""
-
-    def _make() -> dict:
-        return auth(make_account(session, Role.student), settings)
-
-    return _make
-
-
-def enrol(client, workshop_id, headers, **body):
-    return client.post(f"/workshops/{workshop_id}/enrolments", json=body, headers=headers)
-
-
-def problem(response, status: int, problem_type: str) -> None:
-    assert response.status_code == status, response.text
-    assert Problem.model_validate(response.json()).type.value == problem_type
-
 
 # ---- happy paths ----
 
@@ -149,7 +79,7 @@ def test_cannot_enrol_twice(client, make_workshop_api, student_headers):
     wid = make_workshop_api()
     headers = student_headers()
     assert enrol(client, wid, headers).status_code == 201
-    problem(enrol(client, wid, headers), 409, "already_enrolled")
+    problem(enrol(client, wid, new_key(headers)), 409, "already_enrolled")
 
 
 def test_waitlisted_student_cannot_join_again(client, make_workshop_api, student_headers):
@@ -157,7 +87,7 @@ def test_waitlisted_student_cannot_join_again(client, make_workshop_api, student
     enrol(client, wid, student_headers())
     headers = student_headers()
     enrol(client, wid, headers, accept_waitlist=True)
-    problem(enrol(client, wid, headers, accept_waitlist=True), 409, "already_enrolled")
+    problem(enrol(client, wid, new_key(headers), accept_waitlist=True), 409, "already_enrolled")
 
 
 # ---- auth and identity ----

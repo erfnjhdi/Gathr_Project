@@ -10,6 +10,12 @@ from sqlalchemy.orm import Session
 from app.data.models import Enrolment, IdempotencyKey, Outbox, User, Workshop
 from app.domain.enums import EnrolmentStatus, WorkshopSort, WorkshopStatus
 
+ACTIVE_STATUSES = (
+    EnrolmentStatus.confirmed.value,
+    EnrolmentStatus.waitlisted.value,
+    EnrolmentStatus.offered.value,
+)
+
 
 @dataclass(frozen=True)
 class SeatCounts:
@@ -146,6 +152,19 @@ class EnrolmentRepository:
         if workshop_id:
             query = query.where(Enrolment.workshop_id == workshop_id)
         return list(self.session.scalars(query.order_by(Enrolment.created_at, Enrolment.id)).all())
+
+    def active_with_students(self, workshop_id: str) -> list[tuple[Enrolment, User]]:
+        """Confirmed, offered and waitlisted enrolments with their students, oldest first."""
+        rows = self.session.execute(
+            select(Enrolment, User)
+            .join(User, User.id == Enrolment.student_id)
+            .where(
+                Enrolment.workshop_id == workshop_id,
+                Enrolment.status.in_(ACTIVE_STATUSES),
+            )
+            .order_by(Enrolment.created_at, Enrolment.id)
+        ).all()
+        return [(e, u) for e, u in rows]
 
     def list_for_workshop(self, workshop_id: str) -> list[Enrolment]:
         return list(

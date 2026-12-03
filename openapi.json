@@ -435,6 +435,7 @@
           "workshops"
         ],
         "summary": "Update a workshop (owning instructor only)",
+        "description": "Title and waitlist capacity only. Lowering the capacity below the current waitlist never removes anyone; it only blocks new joins. 409 workshop_closed if cancelled.",
         "operationId": "update_workshop_workshops__workshop_id__patch",
         "security": [
           {
@@ -473,6 +474,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkshopOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "workshop_closed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -554,7 +565,7 @@
           "workshops"
         ],
         "summary": "Cancel a workshop (owning instructor only)",
-        "description": "Cancels every active enrolment and queues cancellation emails. Returns the workshop with status cancelled.",
+        "description": "Cancels every active enrolment and queues cancellation emails. Returns the workshop with status cancelled. Repeating the call changes nothing.",
         "operationId": "cancel_workshop_workshops__workshop_id__delete",
         "security": [
           {
@@ -656,6 +667,7 @@
           "workshops"
         ],
         "summary": "Roster (owning instructor only)",
+        "description": "Confirmed and offered students first, then the waitlist in order.",
         "operationId": "get_roster_workshops__workshop_id__enrolments_get",
         "security": [
           {
@@ -1087,7 +1099,7 @@
           "enrolments"
         ],
         "summary": "Cancel an enrolment",
-        "description": "Owner, or the instructor who owns the workshop. Frees the seat and promotes the head of the waitlist. Returns the enrolment with status cancelled.",
+        "description": "Owner, or the instructor who owns the workshop. Frees the seat and promotes the head of the waitlist. Returns the enrolment with status cancelled. Repeating the call changes nothing. 409 workshop_closed once the workshop has started.",
         "operationId": "cancel_enrolment_enrolments__enrolment_id__delete",
         "security": [
           {
@@ -1116,6 +1128,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EnrolmentOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "workshop_closed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -1260,6 +1282,16 @@
           },
           "401": {
             "description": "Missing, invalid or expired token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed to perform this action.",
             "content": {
               "application/problem+json": {
                 "schema": {
