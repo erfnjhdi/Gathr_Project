@@ -4,7 +4,7 @@ PY := .venv/bin/python
 BACKEND := backend
 ALEMBIC := cd $(BACKEND) && ../.venv/bin/alembic
 
-.PHONY: venv lint format test openapi openapi-check run db-up db-down db-reset migrate migrate-check seed concurrency run-unsafe worker worker-once sweep mail-up mail-down up down logs conformance
+.PHONY: venv lint format test openapi openapi-check run db-up db-down db-reset migrate migrate-check seed concurrency run-unsafe worker worker-once sweep mail-up mail-down up down logs conformance contract-diff
 
 venv:
 	python3 -m venv .venv
@@ -24,6 +24,10 @@ openapi:
 
 openapi-check:
 	cd $(BACKEND) && ../.venv/bin/python scripts/export_openapi.py --check
+
+# Fails if the contract changed in a way that could break a v1 client. Saves the diff as evidence.
+contract-diff:
+	set -o pipefail; cd $(BACKEND) && ../.venv/bin/python scripts/contract_diff.py | tee ../evidence/contract_diff.txt
 
 run:
 	cd $(BACKEND) && ../.venv/bin/uvicorn app.main:app --reload

@@ -14,3 +14,6 @@ frontend/dist/
 
 # OS / editor
 .DS_Store
+
+# Schemathesis cache
+.schemathesis/

@@ -35,9 +35,16 @@ class EnrolmentView:
     seats_remaining: int
     waitlist_remaining: int
 
+    @property
+    def offer_deadline(self) -> datetime | None:
+        """Shown only while the enrolment is offered, never a leftover value."""
+        e = self.enrolment
+        return e.promotion_deadline if e.status == EnrolmentStatus.offered.value else None
+
     def to_record(self) -> dict[str, Any]:
         """The JSON body stored for idempotent replay (same fields as the API response)."""
         e = self.enrolment
+        deadline = self.offer_deadline
         return {
             "id": e.id,
             "workshop_id": e.workshop_id,
@@ -45,6 +52,7 @@ class EnrolmentView:
             "waitlist_position": self.waitlist_position,
             "waitlist_remaining": self.waitlist_remaining,
             "seats_remaining": self.seats_remaining,
+            "promotion_deadline": deadline.isoformat() if deadline else None,
             "created_at": e.created_at.isoformat(),
         }
 

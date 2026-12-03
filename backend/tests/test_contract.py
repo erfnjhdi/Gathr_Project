@@ -88,11 +88,13 @@ def test_waitlist_capacity_bounds(spec):
     assert (prop["minimum"], prop["maximum"], prop["default"]) == (0, 20, 10)
 
 
-def test_v1_omits_later_additive_fields(spec):
-    # Reserved for the backward-compatible change (plan A18).
-    assert "promotion_deadline" not in spec["components"]["schemas"]["EnrolmentOut"]["properties"]
-    params = spec["paths"]["/workshops"]["get"]["parameters"]
-    assert "instructor_id" not in {p["name"] for p in params}
+def test_v1_1_additions_are_optional(spec):
+    # The backward-compatible change (plan A18): both additions must stay optional.
+    enrolment = spec["components"]["schemas"]["EnrolmentOut"]
+    assert "promotion_deadline" in enrolment["properties"]
+    assert "promotion_deadline" not in enrolment["required"]
+    params = {p["name"]: p for p in spec["paths"]["/workshops"]["get"]["parameters"]}
+    assert params["instructor_id"]["required"] is False
 
 
 def test_missing_required_env_fails_loudly(monkeypatch):

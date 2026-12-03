@@ -209,13 +209,14 @@ PostgreSQL must be running (`make db-up`). Tests create and use their own databa
 
 | Command | What it does |
 |---|---|
-| `make test` | Runs the whole suite (515 tests today). |
+| `make test` | Runs the whole suite (541 tests today). |
 | `REQUIRE_DB=1 make test` | Same, but fails instead of silently skipping if PostgreSQL is down. Use this before a demo. |
 | `make lint` | Style and common mistakes (ruff). |
 | `make format` | Auto-formats the code. |
 | `make openapi-check` | Fails if `openapi.json` is out of date. Run `make openapi` to regenerate it. |
 | `make migrate-check` | Fails if the models and the migrations disagree. |
 | `make run-unsafe` | Demo only: the service with the row lock off, on port 8001 (see Demo console). |
+| `make contract-diff` | Proves `openapi.json` only adds to the frozen v1 contract (see Contract evolution). |
 | `make conformance` | Schemathesis against the running service, once per caller (see Conformance). |
 | `make concurrency` | The 60-request concurrency proof, with and without the lock (see below). |
 | `make worker` | The background worker: sends queued emails and runs the deadline sweep. |
@@ -272,6 +273,15 @@ make conformance
 Starts the real service on a throwaway database (`gathr_conformance`, rate limits off) and runs [Schemathesis](https://schemathesis.readthedocs.io) against `openapi.json` four times: anonymous, student, instructor and admin. It generates thousands of requests (valid and invalid) and checks status codes, response bodies, content types, `Allow` headers and that nothing ever returns a 5xx. Output is saved to `evidence/conformance.txt`. `--examples N` (default 40) sets how many cases per operation.
 
 Settings are in `backend/schemathesis.toml`. Two things are deliberate: the stateful phase is off (DELETE here cancels and the record stays readable, and a reused `Idempotency-Key` is a designed 422, both covered by their own tests), and a few operations may answer 422 to a valid-looking body, because the rule depends on the clock or on earlier requests (a start time in the past, a reserved email domain, a reused key).
+
+### Contract evolution (v1 to v1.1)
+
+`backend/contract/openapi_v1.json` is the frozen first contract. v1.1 made two additive changes and nothing else:
+
+- `GET /workshops` takes an optional `instructor_id` filter (same `usr_` id format, 422 if malformed, unknown id gives an empty page, `total` follows the filter).
+- Enrolment responses carry an optional `promotion_deadline`: the time by which an offered seat must be confirmed. It is present only while the status is `offered`, otherwise null.
+
+`make contract-diff` compares the two files and exits 1 on anything that could break a v1 client: a removed path, operation, parameter, response status or property, a changed type or constraint, or a new required request field. Its output is saved to `evidence/contract_diff.txt` (8 additions, 0 breaking changes). `tests/test_contract_evolution.py` also tries seven deliberate breakages to prove the checker catches them, and replays an idempotency record stored before the field existed. The Schemathesis run is unchanged and still passes.
 
 ### Continuous integration
 

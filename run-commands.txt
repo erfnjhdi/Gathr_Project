@@ -48,6 +48,11 @@ make sweep
 # Dead emails (admin token): GET /api/admin/outbox/dead
 
 
+=== CONTRACT EVOLUTION ===
+
+# Fails if openapi.json breaks the frozen v1 contract; saves evidence/contract_diff.txt
+make contract-diff
+
 === CONFORMANCE ===
 
 # Schemathesis against the running service (anonymous, student, instructor, admin)

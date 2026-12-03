@@ -153,6 +153,10 @@ class EnrolmentOut(Schema):
     )
     waitlist_remaining: int
     seats_remaining: int
+    promotion_deadline: datetime | None = Field(
+        default=None,
+        description="Added in v1.1. Only while status is offered: confirm before this time.",
+    )
     created_at: datetime
 
 

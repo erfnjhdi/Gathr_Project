@@ -13,6 +13,7 @@ from app.api.deps import (
 from app.api.errors import R400, R401, R403, R404, R413, R422, R429, R500, problem_response
 from app.api.mappers import to_enrolment_out, to_roster, to_workshop_out
 from app.api.schemas import (
+    USER_ID_PATTERN,
     EnrolmentCreate,
     EnrolmentOut,
     Roster,
@@ -44,8 +45,16 @@ def list_workshops(
             description="starts_at: soonest first (default). newest: most recently created first."
         ),
     ] = WorkshopSort.starts_at,
+    instructor_id: Annotated[
+        str | None,
+        Query(
+            pattern=USER_ID_PATTERN,
+            description="Added in v1.1. Only workshops of this instructor.",
+            examples=["usr_91ac"],
+        ),
+    ] = None,
 ) -> WorkshopList:
-    views, total = WorkshopService(session).list_published(limit, offset, sort)
+    views, total = WorkshopService(session).list_published(limit, offset, sort, instructor_id)
     return WorkshopList(
         items=[to_workshop_out(v) for v in views], total=total, limit=limit, offset=offset
     )

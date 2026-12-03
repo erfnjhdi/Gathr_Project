@@ -71,5 +71,6 @@ def to_enrolment_out(view: EnrolmentView) -> EnrolmentOut:
         waitlist_position=view.waitlist_position,
         waitlist_remaining=view.waitlist_remaining,
         seats_remaining=view.seats_remaining,
+        promotion_deadline=view.offer_deadline,
         created_at=e.created_at,
     )

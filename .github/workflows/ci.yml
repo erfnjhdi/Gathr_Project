@@ -35,6 +35,8 @@ jobs:
       - run: make lint
       - name: The committed openapi.json matches the code
         run: make openapi-check
+      - name: Contract only adds to v1
+        run: make contract-diff
       - name: Apply migrations to the fresh database
         run: make migrate
       - name: Models and migrations agree

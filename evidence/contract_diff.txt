@@ -1,0 +1,11 @@
+Compared openapi_v1.json (v1) with openapi.json
+8 addition(s):
+  + DELETE /enrolments/{enrolment_id} 200.promotion_deadline: new property
+  + GET /enrolments 200.items[].promotion_deadline: new property
+  + GET /enrolments/{enrolment_id} 200.promotion_deadline: new property
+  + GET /workshops: new parameter instructor_id
+  + POST /enrolments/{enrolment_id}/confirmation 200.promotion_deadline: new property
+  + POST /enrolments/{enrolment_id}/confirmation 201.promotion_deadline: new property
+  + POST /workshops/{workshop_id}/enrolments 200.promotion_deadline: new property
+  + POST /workshops/{workshop_id}/enrolments 201.promotion_deadline: new property
+0 breaking change(s):

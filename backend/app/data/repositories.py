@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.data.models import Enrolment, IdempotencyKey, Outbox, User, Workshop
@@ -65,9 +65,15 @@ class WorkshopRepository:
         )
 
     def list_published(
-        self, limit: int, offset: int, sort: WorkshopSort = WorkshopSort.starts_at
+        self,
+        limit: int,
+        offset: int,
+        sort: WorkshopSort = WorkshopSort.starts_at,
+        instructor_id: str | None = None,
     ) -> tuple[list[Workshop], int]:
         published = Workshop.status == WorkshopStatus.published.value
+        if instructor_id is not None:
+            published = and_(published, Workshop.instructor_id == instructor_id)
         total = self.session.scalar(select(func.count()).select_from(Workshop).where(published))
         if sort == WorkshopSort.newest:
             order = (Workshop.created_at.desc(), Workshop.id.desc())

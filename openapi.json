@@ -236,6 +236,28 @@
               "default": "starts_at"
             },
             "description": "starts_at: soonest first (default). newest: most recently created first."
+          },
+          {
+            "name": "instructor_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^usr_[0-9a-f]{4,32}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Added in v1.1. Only workshops of this instructor.",
+              "examples": [
+                "usr_91ac"
+              ],
+              "title": "Instructor Id"
+            },
+            "description": "Added in v1.1. Only workshops of this instructor."
           }
         ],
         "responses": {
@@ -1626,6 +1648,19 @@
           "seats_remaining": {
             "type": "integer",
             "title": "Seats Remaining"
+          },
+          "promotion_deadline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promotion Deadline",
+            "description": "Added in v1.1. Only while status is offered: confirm before this time."
           },
           "created_at": {
             "type": "string",

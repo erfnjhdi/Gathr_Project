@@ -192,8 +192,12 @@ class WorkshopService:
         return make_view(workshop, self.enrolments.counts(workshop_id))
 
     def list_published(
-        self, limit: int, offset: int, sort: WorkshopSort = WorkshopSort.starts_at
+        self,
+        limit: int,
+        offset: int,
+        sort: WorkshopSort = WorkshopSort.starts_at,
+        instructor_id: str | None = None,
     ) -> tuple[list[WorkshopView], int]:
-        rows, total = self.workshops.list_published(limit, offset, sort)
+        rows, total = self.workshops.list_published(limit, offset, sort, instructor_id)
         counts = self.enrolments.counts_many([w.id for w in rows])
         return [make_view(w, counts[w.id]) for w in rows], total
