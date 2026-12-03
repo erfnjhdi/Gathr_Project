@@ -1,14 +1,14 @@
 Concurrency check, mode: UNPROTECTED (workshop row lock OFF)
-Date: 2026-11-20T21:44:30+00:00
+Date: 2026-12-03T20:38:23+00:00
 Setup: 60 students, 10 seats, waitlist capacity 10, all 60 requests released at once
-Elapsed: 0.91s
+Elapsed: 1.08s
 
 HTTP results (status, type):
-  (201, 'confirmed'): 22
+  (201, 'confirmed'): 15
   (201, 'waitlisted'): 4
-  (500, 'internal_error'): 34
+  (500, 'internal_error'): 41
 
-Database: {'confirmed': 22, 'waitlisted': 4}
+Database: {'confirmed': 15, 'waitlisted': 4}
 
 Checks:
   [FAIL] exactly 10 confirmed in the database

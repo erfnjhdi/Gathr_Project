@@ -209,13 +209,14 @@ PostgreSQL must be running (`make db-up`). Tests create and use their own databa
 
 | Command | What it does |
 |---|---|
-| `make test` | Runs the whole suite (498 tests today). |
+| `make test` | Runs the whole suite (515 tests today). |
 | `REQUIRE_DB=1 make test` | Same, but fails instead of silently skipping if PostgreSQL is down. Use this before a demo. |
 | `make lint` | Style and common mistakes (ruff). |
 | `make format` | Auto-formats the code. |
 | `make openapi-check` | Fails if `openapi.json` is out of date. Run `make openapi` to regenerate it. |
 | `make migrate-check` | Fails if the models and the migrations disagree. |
 | `make run-unsafe` | Demo only: the service with the row lock off, on port 8001 (see Demo console). |
+| `make conformance` | Schemathesis against the running service, once per caller (see Conformance). |
 | `make concurrency` | The 60-request concurrency proof, with and without the lock (see below). |
 | `make worker` | The background worker: sends queued emails and runs the deadline sweep. |
 | `make worker-once` | One email tick, then exit. |
@@ -234,6 +235,7 @@ What the suites cover:
 - `test_authorization_api.py`: reading your own enrolments, foreign ids giving 404, the roster and workshop owner rules, and every protected route against missing, forged and expired tokens and stale accounts.
 - `test_input_safety.py`: oversized and odd bodies, NUL bytes, huge numbers, far-future dates, bad ids and query values, odd headers.
 - `test_rate_limit.py`: the limiter on a fake clock, then 429 on login, signup and enrol.
+- `test_races.py`: real concurrent requests for the last waitlist slot, a cancellation against new enrolments, double cancels, and confirm against cancel (they fail when the row lock is removed).
 - `test_observability.py`: health probes, JSON logs with request ids (including the worker's), the production switch for the demo console.
 - `test_mail.py`: templates, the Mailgun and SMTP senders, error classification, header injection, the API key staying out of logs.
 - `test_outbox.py`: claiming, two workers never double-send, retries, dead-letter, compensation, stale reclaim, crashes mid-send and after send.
@@ -260,6 +262,20 @@ Starts the real service on a throwaway database (`gathr_concurrency`), creates 6
 | `evidence/concurrency_unprotected.txt` | off | breaks: seats oversold (for example 16 confirmed in 10 seats) and 500 errors |
 
 The unprotected run uses `UNSAFE_DISABLE_WORKSHOP_LOCK=true`, which exists only for this demo and makes the service refuse to start when `ENV=production`. Both runs are also part of `make test` (`tests/test_concurrency.py`), and the exit code of each run says whether it behaved as expected for its mode. Run one mode by hand: `cd backend && ../.venv/bin/python scripts/concurrency_check.py --mode protected` (or `unprotected`).
+
+### Conformance
+
+```bash
+make conformance
+```
+
+Starts the real service on a throwaway database (`gathr_conformance`, rate limits off) and runs [Schemathesis](https://schemathesis.readthedocs.io) against `openapi.json` four times: anonymous, student, instructor and admin. It generates thousands of requests (valid and invalid) and checks status codes, response bodies, content types, `Allow` headers and that nothing ever returns a 5xx. Output is saved to `evidence/conformance.txt`. `--examples N` (default 40) sets how many cases per operation.
+
+Settings are in `backend/schemathesis.toml`. Two things are deliberate: the stateful phase is off (DELETE here cancels and the record stays readable, and a reused `Idempotency-Key` is a designed 422, both covered by their own tests), and a few operations may answer 422 to a valid-looking body, because the rule depends on the clock or on earlier requests (a start time in the past, a reserved email domain, a reused key).
+
+### Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request: lint, the contract and migration checks, the whole suite, the concurrency proof, the Schemathesis run, and a job that builds and starts the compose stack and waits for `/readyz`.
 
 ## Project layout
 

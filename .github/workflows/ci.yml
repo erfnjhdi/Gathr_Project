@@ -1,0 +1,90 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+env:
+  JWT_SECRET: ci-only-secret-ci-only-secret-ci-only-secret-0123456789
+  DATABASE_URL: postgresql+psycopg://gathr:gathr@localhost:5432/gathr
+
+jobs:
+  checks:
+    name: lint, contract, tests, concurrency
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: gathr
+          POSTGRES_PASSWORD: gathr
+          POSTGRES_DB: gathr
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gathr -d gathr"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - run: make venv
+      - run: make lint
+      - name: The committed openapi.json matches the code
+        run: make openapi-check
+      - name: Models and migrations agree
+        run: make migrate-check
+      - name: Whole suite (fails instead of skipping if the database is down)
+        run: REQUIRE_DB=1 make test
+      - name: 60 simultaneous enrolments, with and without the row lock
+        run: make concurrency
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: concurrency-evidence
+          path: evidence/
+
+  conformance:
+    name: schemathesis against the running service
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: gathr
+          POSTGRES_PASSWORD: gathr
+          POSTGRES_DB: gathr
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gathr -d gathr"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - run: make venv
+      - run: make conformance
+
+  stack:
+    name: the compose stack starts and reports ready
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start database, api, worker and MailHog
+        run: docker compose up -d --build --wait
+      - name: Probes
+        run: |
+          curl --fail http://127.0.0.1:8000/healthz
+          curl --fail http://127.0.0.1:8000/readyz
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+      - run: docker compose down -v
+        if: always()

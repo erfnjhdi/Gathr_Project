@@ -98,9 +98,19 @@ def test_signup_rejects_null_bytes(client, field):
 
 
 @pytest.mark.parametrize("email", ["a\u0000@example.com", "a@exam\u0000ple.com", "a@@example.com"])
-def test_odd_emails_are_422(client, email):
+def test_odd_emails_are_422_on_signup(client, email):
     body = {"email": email, "name": "Sam", "password": "correct-horse-battery"}
     assert_refused(client.post("/auth/signup", json=body), 422)
+
+
+@pytest.mark.parametrize("email", ["a@@example.com", "not an email", "x" * 254, "a@b.test"])
+def test_a_malformed_login_email_is_just_a_failed_login(client, email):
+    r = client.post("/auth/token", json={"email": email, "password": "whatever"})
+    assert_refused(r, 401)
+
+
+@pytest.mark.parametrize("email", ["a\u0000@example.com", "x" * 255, "", "a\nb@example.com"])
+def test_unstorable_or_oversized_login_emails_are_422(client, email):
     assert_refused(client.post("/auth/token", json={"email": email, "password": "x"}), 422)
 
 

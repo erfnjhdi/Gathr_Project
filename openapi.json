@@ -1814,18 +1814,20 @@
           "email": {
             "type": "string",
             "format": "email",
-            "title": "Email"
+            "title": "Email",
+            "description": "A deliverable-looking address. Reserved domains such as .test, .local and .invalid are refused."
           },
           "name": {
             "type": "string",
             "maxLength": 100,
-            "minLength": 1,
+            "pattern": "^(?!\\s*$)[^\\x00-\\x1f\\x7f-\\x9f]+$",
             "title": "Name"
           },
           "password": {
             "type": "string",
             "maxLength": 128,
             "minLength": 8,
+            "pattern": "^[^\\x00]+$",
             "title": "Password"
           }
         },
@@ -1842,13 +1844,16 @@
         "properties": {
           "email": {
             "type": "string",
-            "format": "email",
+            "maxLength": 254,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
             "title": "Email"
           },
           "password": {
             "type": "string",
             "maxLength": 128,
             "minLength": 1,
+            "pattern": "^[^\\x00]+$",
             "title": "Password"
           }
         },
@@ -1929,7 +1934,7 @@
           "title": {
             "type": "string",
             "maxLength": 120,
-            "minLength": 1,
+            "pattern": "^(?!\\s*$)[^\\x00-\\x1f\\x7f-\\x9f]+$",
             "title": "Title"
           },
           "starts_at": {
@@ -2083,34 +2088,21 @@
       "WorkshopUpdate": {
         "properties": {
           "title": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 120,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^(?!\\s*$)[^\\x00-\\x1f\\x7f-\\x9f]+$",
             "title": "Title"
           },
           "waitlist_capacity": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 20.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 0.0,
             "title": "Waitlist Capacity"
           }
         },
         "additionalProperties": false,
         "type": "object",
+        "minProperties": 1,
         "title": "WorkshopUpdate",
         "description": "Partial update. Lowering waitlist_capacity below the current count never evicts anyone."
       }

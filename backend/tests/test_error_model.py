@@ -55,6 +55,12 @@ def test_wrong_method_is_405_with_allow_header(api_client):
     assert "GET" in r.headers["allow"]
 
 
+def test_405_lists_every_method_the_path_accepts(api_client):
+    r = api_client.put("/workshops/wsp_0000abcd/enrolments")
+    assert_problem(r, 405, "bad_request")
+    assert {"GET", "POST"} <= set(r.headers["allow"].replace(" ", "").split(","))
+
+
 def test_not_implemented_uses_the_same_shape():
     from app.api.deps import not_implemented
 

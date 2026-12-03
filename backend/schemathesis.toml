@@ -1,0 +1,24 @@
+# Conformance settings (used by scripts/conformance_check.py).
+# positive_data_acceptance flags valid-looking requests the API refused. These operations have
+# legitimate 422 answers the schema cannot express, so 422 is allowed for them only:
+#   POST /workshops: starts_at must be in the future and within 3 years (depends on the clock)
+#   POST /auth/signup: reserved email domains (.test, .local) are refused, which `format: email`
+#     cannot express
+#   enrol and confirm: an Idempotency-Key reused for a different request (stateful)
+# Every other operation must accept what its schema allows.
+
+[[operations]]
+include-name = "POST /workshops"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "401", "403", "404", "409", "422", "429", "5xx"]
+
+[[operations]]
+include-name = "POST /workshops/{workshop_id}/enrolments"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "401", "403", "404", "409", "422", "429", "5xx"]
+
+[[operations]]
+include-name = "POST /enrolments/{enrolment_id}/confirmation"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "401", "403", "404", "409", "422", "429", "5xx"]
+
+[[operations]]
+include-name = "POST /auth/signup"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "401", "403", "404", "409", "422", "429", "5xx"]

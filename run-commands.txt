@@ -48,6 +48,11 @@ make sweep
 # Dead emails (admin token): GET /api/admin/outbox/dead
 
 
+=== CONFORMANCE ===
+
+# Schemathesis against the running service (anonymous, student, instructor, admin)
+make conformance
+
 === CONCURRENCY ===
 
 # 60 simultaneous enrolments, lock ON then lock OFF; saves results to evidence/

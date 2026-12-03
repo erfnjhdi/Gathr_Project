@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import Match
 
 from app.api.errors import PROBLEM_STATUS, Problem, ProblemType
 from app.core.ratelimit import RateLimited
@@ -70,10 +71,25 @@ async def validation_error_handler(request: Request, exc: Exception) -> JSONResp
     return problem_json(request, ProblemType.validation_error, "Validation failed", detail)
 
 
+PROBED_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
+
+
+def allowed_methods(request: Request) -> str:
+    """Every method that would match this path. Starlette alone reports only one route's."""
+    allowed = []
+    for method in PROBED_METHODS:
+        scope = {**request.scope, "method": method}
+        if any(route.matches(scope)[0] == Match.FULL for route in request.app.router.routes):
+            allowed.append(method)
+            if method == "GET":
+                allowed.append("HEAD")
+    return ", ".join(allowed)
+
+
 async def http_error_handler(request: Request, exc: Exception) -> JSONResponse:
     """Routing errors (404, 405) and the 501 stubs, in the same shape as everything else."""
     assert isinstance(exc, StarletteHTTPException)
-    headers = {k: v for k, v in (exc.headers or {}).items() if k.lower() == "allow"}
+    headers = {"Allow": allowed_methods(request)} if exc.status_code == 405 else {}
     if exc.status_code == 404:
         return problem_json(request, ProblemType.not_found, "Not found", "Resource not found.")
     if exc.status_code == 405:

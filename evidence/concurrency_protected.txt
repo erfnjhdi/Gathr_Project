@@ -1,7 +1,7 @@
 Concurrency check, mode: PROTECTED (workshop row lock ON)
-Date: 2026-11-20T21:44:27+00:00
+Date: 2026-12-03T20:38:20+00:00
 Setup: 60 students, 10 seats, waitlist capacity 10, all 60 requests released at once
-Elapsed: 0.92s
+Elapsed: 1.03s
 
 HTTP results (status, type):
   (201, 'confirmed'): 10

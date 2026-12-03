@@ -1,8 +1,10 @@
+# bash for `pipefail`: a failing check piped into tee must still fail the target.
+SHELL := /bin/bash
 PY := .venv/bin/python
 BACKEND := backend
 ALEMBIC := cd $(BACKEND) && ../.venv/bin/alembic
 
-.PHONY: venv lint format test openapi openapi-check run db-up db-down db-reset migrate migrate-check seed concurrency run-unsafe worker worker-once sweep mail-up mail-down up down logs
+.PHONY: venv lint format test openapi openapi-check run db-up db-down db-reset migrate migrate-check seed concurrency run-unsafe worker worker-once sweep mail-up mail-down up down logs conformance
 
 venv:
 	python3 -m venv .venv
@@ -61,8 +63,13 @@ seed:
 # 60 simultaneous enrolments, with and without the row lock. Saves the output as evidence.
 concurrency:
 	mkdir -p evidence
-	cd $(BACKEND) && ../.venv/bin/python scripts/concurrency_check.py --mode protected | tee ../evidence/concurrency_protected.txt
-	cd $(BACKEND) && ../.venv/bin/python scripts/concurrency_check.py --mode unprotected | tee ../evidence/concurrency_unprotected.txt
+	set -o pipefail; cd $(BACKEND) && ../.venv/bin/python scripts/concurrency_check.py --mode protected | tee ../evidence/concurrency_protected.txt
+	set -o pipefail; cd $(BACKEND) && ../.venv/bin/python scripts/concurrency_check.py --mode unprotected | tee ../evidence/concurrency_unprotected.txt
+
+# Schemathesis against the running service, once per caller. Saves the output as evidence.
+conformance:
+	mkdir -p evidence
+	set -o pipefail; cd $(BACKEND) && ../.venv/bin/python scripts/conformance_check.py | tee ../evidence/conformance.txt
 
 # Demo only: the same service with the workshop row lock OFF, on port 8001. Run the demo
 # page's concurrency scenarios against http://127.0.0.1:8001/demo/ to watch them fail.

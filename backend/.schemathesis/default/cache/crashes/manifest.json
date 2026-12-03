@@ -1,0 +1,7 @@
+{
+  "format_version": 1,
+  "schemathesis_version": "4.30.1",
+  "schema_location": "/Users/erfanjahedi/SOEN387_Project/Gathr/openapi.json",
+  "base_url": "http://127.0.0.1:60435/api",
+  "created_at": "2026-12-03T20:37:50.189257+00:00"
+}
