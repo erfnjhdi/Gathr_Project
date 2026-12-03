@@ -7,7 +7,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.error_handlers import install_error_handlers
-from app.api.middleware import RequestIdMiddleware
+from app.api.middleware import BodyLimitMiddleware, RequestIdMiddleware
 from app.api.openapi import TAGS, install_openapi
 from app.api.routers import admin, auth, enrolments, workshops
 from app.core.config import get_settings
@@ -34,9 +34,11 @@ def create_api() -> FastAPI:
         servers=[{"url": API_PREFIX}],
         debug=False,
     )
+    api.state.limiters = {}  # rate limit counters, see api/deps.py
     for module in (auth, workshops, enrolments, admin):
         api.include_router(module.router)
     install_error_handlers(api)
+    api.add_middleware(BodyLimitMiddleware)  # inside the request id layer, so 413s carry the id
     api.add_middleware(RequestIdMiddleware)
     install_openapi(api)
     return api

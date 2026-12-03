@@ -8,6 +8,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.errors import PROBLEM_STATUS, Problem, ProblemType
+from app.core.ratelimit import RateLimited
 from app.domain.errors import DomainError
 
 PROBLEM_JSON = "application/problem+json"
@@ -43,6 +44,17 @@ async def domain_error_handler(request: Request, exc: Exception) -> JSONResponse
     """One central mapping from a business-rule failure to the documented error shape."""
     assert isinstance(exc, DomainError)
     return problem_json(request, ProblemType(exc.code), exc.title, exc.detail)
+
+
+async def rate_limited_handler(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, RateLimited)
+    return problem_json(
+        request,
+        ProblemType.rate_limited,
+        "Too many requests",
+        f"Slow down and retry in {exc.retry_after} seconds.",
+        headers={"Retry-After": str(exc.retry_after)},
+    )
 
 
 async def validation_error_handler(request: Request, exc: Exception) -> JSONResponse:
@@ -105,6 +117,7 @@ async def unexpected_error_handler(request: Request, exc: Exception) -> JSONResp
 
 def install_error_handlers(api: FastAPI) -> None:
     api.add_exception_handler(DomainError, domain_error_handler)
+    api.add_exception_handler(RateLimited, rate_limited_handler)
     api.add_exception_handler(RequestValidationError, validation_error_handler)
     api.add_exception_handler(StarletteHTTPException, http_error_handler)
     for db_error in (OperationalError, InterfaceError, PoolTimeout):

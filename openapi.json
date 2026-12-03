@@ -60,6 +60,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Well-formed JSON that fails validation.",
             "content": {
@@ -71,7 +81,7 @@
             }
           },
           "429": {
-            "description": "Rate limited. See the Retry-After header.",
+            "description": "Rate limited. Wait the number of seconds in Retry-After.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -141,6 +151,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Well-formed JSON that fails validation.",
             "content": {
@@ -152,7 +172,7 @@
             }
           },
           "429": {
-            "description": "Rate limited. See the Retry-After header.",
+            "description": "Rate limited. Wait the number of seconds in Retry-After.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -200,6 +220,7 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 100000,
               "minimum": 0,
               "default": 0,
               "title": "Offset"
@@ -239,7 +260,7 @@
             }
           },
           "429": {
-            "description": "Rate limited. See the Retry-After header.",
+            "description": "Rate limited. Wait the number of seconds in Retry-After.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -322,6 +343,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Well-formed JSON that fails validation.",
             "content": {
@@ -333,7 +364,7 @@
             }
           },
           "429": {
-            "description": "Rate limited. See the Retry-After header.",
+            "description": "Rate limited. Wait the number of seconds in Retry-After.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -409,7 +440,7 @@
             }
           },
           "429": {
-            "description": "Rate limited. See the Retry-After header.",
+            "description": "Rate limited. Wait the number of seconds in Retry-After.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -528,6 +559,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Well-formed JSON that fails validation.",
             "content": {
@@ -539,7 +580,7 @@
             }
           },
           "429": {
-            "description": "Rate limited. See the Retry-After header.",
+            "description": "Rate limited. Wait the number of seconds in Retry-After.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -639,7 +680,7 @@
             }
           },
           "429": {
-            "description": "Rate limited. See the Retry-After header.",
+            "description": "Rate limited. Wait the number of seconds in Retry-After.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -741,7 +782,7 @@
             }
           },
           "429": {
-            "description": "Rate limited. See the Retry-After header.",
+            "description": "Rate limited. Wait the number of seconds in Retry-After.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -796,6 +837,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 255,
+              "pattern": "^[\\x20-\\x7e]+$",
               "description": "Client-generated unique key. A retry with the same key and body replays the original result instead of repeating the operation.",
               "examples": [
                 "8c1f2e40-5b9a-4d2c-91ab-7e0d3f6a1b22"
@@ -886,6 +928,16 @@
               }
             }
           },
+          "413": {
+            "description": "Request body larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Well-formed JSON that fails validation.",
             "content": {
@@ -897,7 +949,7 @@
             }
           },
           "429": {
-            "description": "Rate limited. See the Retry-After header.",
+            "description": "Rate limited. Wait the number of seconds in Retry-After.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -925,6 +977,7 @@
           "enrolments"
         ],
         "summary": "List the caller's own enrolments",
+        "description": "Students only. Never includes anyone else's enrolments.",
         "operationId": "list_my_enrolments_enrolments_get",
         "security": [
           {
@@ -971,6 +1024,16 @@
               }
             }
           },
+          "403": {
+            "description": "Authenticated, but not allowed to perform this action.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Well-formed JSON that fails validation.",
             "content": {
@@ -982,7 +1045,7 @@
             }
           },
           "429": {
-            "description": "Rate limited. See the Retry-After header.",
+            "description": "Rate limited. Wait the number of seconds in Retry-After.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1010,6 +1073,7 @@
           "enrolments"
         ],
         "summary": "Read one of the caller's own enrolments",
+        "description": "Students only. Someone else's id is 404, the same as an unknown id.",
         "operationId": "get_enrolment_enrolments__enrolment_id__get",
         "security": [
           {
@@ -1052,6 +1116,16 @@
               }
             }
           },
+          "403": {
+            "description": "Authenticated, but not allowed to perform this action.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Unknown id, or an id the caller may not see (foreign ids are reported as 404, never 403).",
             "content": {
@@ -1073,7 +1147,7 @@
             }
           },
           "429": {
-            "description": "Rate limited. See the Retry-After header.",
+            "description": "Rate limited. Wait the number of seconds in Retry-After.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1183,7 +1257,7 @@
             }
           },
           "429": {
-            "description": "Rate limited. See the Retry-After header.",
+            "description": "Rate limited. Wait the number of seconds in Retry-After.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1240,6 +1314,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 255,
+              "pattern": "^[\\x20-\\x7e]+$",
               "description": "Client-generated unique key. A retry with the same key and body replays the original result instead of repeating the operation.",
               "examples": [
                 "8c1f2e40-5b9a-4d2c-91ab-7e0d3f6a1b22"
@@ -1321,7 +1396,7 @@
             }
           },
           "429": {
-            "description": "Rate limited. See the Retry-After header.",
+            "description": "Rate limited. Wait the number of seconds in Retry-After.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1383,7 +1458,7 @@
             }
           },
           "429": {
-            "description": "Rate limited. See the Retry-After header.",
+            "description": "Rate limited. Wait the number of seconds in Retry-After.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1647,6 +1722,7 @@
           "offer_not_available",
           "workshop_closed",
           "email_taken",
+          "payload_too_large",
           "rate_limited",
           "internal_error",
           "not_implemented"
@@ -1860,7 +1936,7 @@
             "type": "string",
             "format": "date-time",
             "title": "Starts At",
-            "description": "Must be in the future (UTC)."
+            "description": "Must be in the future (UTC), within 3 years."
           },
           "seats_total": {
             "type": "integer",

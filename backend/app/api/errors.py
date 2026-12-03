@@ -20,6 +20,7 @@ class ProblemType(str, Enum):
     offer_not_available = "offer_not_available"
     workshop_closed = "workshop_closed"
     email_taken = "email_taken"
+    payload_too_large = "payload_too_large"
     rate_limited = "rate_limited"
     internal_error = "internal_error"
     not_implemented = "not_implemented"
@@ -40,6 +41,7 @@ PROBLEM_STATUS: dict[ProblemType, int] = {
     ProblemType.offer_not_available: 409,
     ProblemType.workshop_closed: 409,
     ProblemType.email_taken: 409,
+    ProblemType.payload_too_large: 413,
     ProblemType.rate_limited: 429,
     ProblemType.internal_error: 500,
     ProblemType.not_implemented: 501,
@@ -74,6 +76,7 @@ R404 = {
         "Unknown id, or an id the caller may not see (foreign ids are reported as 404, never 403)."
     )
 }
+R413 = {413: problem_response("Request body larger than 64 KiB.")}
 R422 = {422: problem_response("Well-formed JSON that fails validation.")}
-R429 = {429: problem_response("Rate limited. See the Retry-After header.")}
+R429 = {429: problem_response("Rate limited. Wait the number of seconds in Retry-After.")}
 R500 = {500: problem_response("Unexpected server error. Never includes a stack trace.")}

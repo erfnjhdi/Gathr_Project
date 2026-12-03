@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 from app.api.deps import (
     CurrentActor,
@@ -8,8 +8,9 @@ from app.api.deps import (
     IdempotencyKey,
     SessionDep,
     WorkshopId,
+    limit_enrol,
 )
-from app.api.errors import R400, R401, R403, R404, R422, R429, R500, problem_response
+from app.api.errors import R400, R401, R403, R404, R413, R422, R429, R500, problem_response
 from app.api.mappers import to_enrolment_out, to_roster, to_workshop_out
 from app.api.schemas import (
     EnrolmentCreate,
@@ -36,7 +37,7 @@ router = APIRouter(prefix="/workshops", tags=["workshops"])
 def list_workshops(
     session: SessionDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
     sort: Annotated[
         WorkshopSort,
         Query(
@@ -55,7 +56,7 @@ def list_workshops(
     response_model=WorkshopOut,
     status_code=201,
     summary="Create a workshop (instructor only)",
-    responses={**R400, **R401, **R403, **R422, **R429, **R500},
+    responses={**R400, **R401, **R403, **R413, **R422, **R429, **R500},
 )
 def create_workshop(body: WorkshopCreate, actor: CurrentActor, session: SessionDep) -> WorkshopOut:
     view = WorkshopService(session).create(
@@ -86,6 +87,7 @@ def get_workshop(workshop_id: WorkshopId, session: SessionDep) -> WorkshopOut:
         **R401,
         **R403,
         **R404,
+        **R413,
         **R422,
         **R429,
         **R500,
@@ -128,6 +130,7 @@ def get_roster(workshop_id: WorkshopId, actor: CurrentActor, session: SessionDep
     "/{workshop_id}/enrolments",
     response_model=EnrolmentOut,
     status_code=201,
+    dependencies=[Depends(limit_enrol)],
     summary="Enrol, or join the waitlist if the workshop is full",
     description="Student only. Requires Idempotency-Key. 201 on first success, 200 with the "
     "original representation on an idempotent replay. Three distinct 409 conflicts, told apart "
@@ -140,6 +143,7 @@ def get_roster(workshop_id: WorkshopId, actor: CurrentActor, session: SessionDep
         **R401,
         **R403,
         **R404,
+        **R413,
         **R422,
         **R429,
         **R500,

@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, Response
 
-from app.api.deps import CurrentActor, EnrolmentId, EnrolmentSvc, IdempotencyKey, not_implemented
+from app.api.deps import CurrentActor, EnrolmentId, EnrolmentSvc, IdempotencyKey
 from app.api.errors import R401, R403, R404, R422, R429, R500, problem_response
 from app.api.mappers import to_enrolment_out
 from app.api.schemas import WORKSHOP_ID_PATTERN, EnrolmentList, EnrolmentOut
@@ -15,23 +15,28 @@ router = APIRouter(prefix="/enrolments", tags=["enrolments"])
     "",
     response_model=EnrolmentList,
     summary="List the caller's own enrolments",
-    responses={**R401, **R422, **R429, **R500},
+    description="Students only. Never includes anyone else's enrolments.",
+    responses={**R401, **R403, **R422, **R429, **R500},
 )
 def list_my_enrolments(
     actor: CurrentActor,
+    service: EnrolmentSvc,
     workshop_id: Annotated[str | None, Query(pattern=WORKSHOP_ID_PATTERN)] = None,
 ) -> EnrolmentList:
-    not_implemented()
+    return EnrolmentList(items=[to_enrolment_out(v) for v in service.list_mine(actor, workshop_id)])
 
 
 @router.get(
     "/{enrolment_id}",
     response_model=EnrolmentOut,
     summary="Read one of the caller's own enrolments",
-    responses={**R401, **R404, **R422, **R429, **R500},
+    description="Students only. Someone else's id is 404, the same as an unknown id.",
+    responses={**R401, **R403, **R404, **R422, **R429, **R500},
 )
-def get_enrolment(enrolment_id: EnrolmentId, actor: CurrentActor) -> EnrolmentOut:
-    not_implemented()
+def get_enrolment(
+    enrolment_id: EnrolmentId, actor: CurrentActor, service: EnrolmentSvc
+) -> EnrolmentOut:
+    return to_enrolment_out(service.get(actor, enrolment_id))
 
 
 @router.post(

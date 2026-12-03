@@ -155,7 +155,8 @@ def test_protected_routes_require_a_token(client):
 def test_valid_token_gets_past_authentication(client):
     signup(client)
     token = login(client).json()["access_token"]
-    assert client.get("/enrolments", headers=bearer(token)).status_code == 501
+    r = client.get("/enrolments", headers=bearer(token))
+    assert r.status_code == 200 and r.json() == {"items": []}
 
 
 @pytest.mark.parametrize(

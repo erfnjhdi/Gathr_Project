@@ -2,12 +2,13 @@ from collections.abc import Iterator
 from datetime import timedelta
 from typing import Annotated
 
-from fastapi import Depends, Header, HTTPException, Path
+from fastapi import Depends, Header, HTTPException, Path, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.api.schemas import ENROLMENT_ID_PATTERN, WORKSHOP_ID_PATTERN
 from app.core.config import Settings, get_settings
+from app.core.ratelimit import RateLimiter
 from app.core.security import decode_access_token
 from app.data.session import get_session_factory
 from app.domain.actor import Actor
@@ -42,6 +43,41 @@ SettingsDep = Annotated[Settings, Depends(get_settings)]
 CurrentActor = Annotated[Actor, Depends(get_current_actor)]
 
 
+RATE_WINDOW_SECONDS = 60
+
+
+def _enforce(request: Request, settings: Settings, name: str, per_minute: int, key: str) -> None:
+    """Raises RateLimited (a 429 problem) when `key` has used up its budget for `name`."""
+    if not settings.rate_limit_enabled:
+        return
+    # One set of counters per app instance, so separate apps (and tests) never share budgets.
+    limiters: dict[str, RateLimiter] = request.app.state.limiters
+    limiter = limiters.get(name) or limiters.setdefault(
+        name, RateLimiter(per_minute, RATE_WINDOW_SECONDS)
+    )
+    limiter.check(key)
+
+
+def _client_ip(request: Request) -> str:
+    # Behind a proxy this is the proxy unless uvicorn is told to trust forwarded headers.
+    return request.client.host if request.client else "unknown"
+
+
+def limit_login(request: Request, settings: SettingsDep) -> None:
+    _enforce(request, settings, "login", settings.rate_limit_login_per_minute, _client_ip(request))
+
+
+def limit_signup(request: Request, settings: SettingsDep) -> None:
+    _enforce(
+        request, settings, "signup", settings.rate_limit_signup_per_minute, _client_ip(request)
+    )
+
+
+def limit_enrol(request: Request, settings: SettingsDep, actor: CurrentActor) -> None:
+    """Runs after authentication, so only a real user's own budget is spent."""
+    _enforce(request, settings, "enrol", settings.rate_limit_enrol_per_minute, actor.id)
+
+
 def get_enrolment_service(session: SessionDep, settings: SettingsDep) -> EnrolmentService:
     return EnrolmentService(
         session,
@@ -61,6 +97,7 @@ IdempotencyKey = Annotated[
         alias="Idempotency-Key",
         min_length=1,
         max_length=255,
+        pattern=r"^[\x20-\x7e]+$",  # printable ASCII
         description="Client-generated unique key. A retry with the same key and body replays "
         "the original result instead of repeating the operation.",
         examples=["8c1f2e40-5b9a-4d2c-91ab-7e0d3f6a1b22"],

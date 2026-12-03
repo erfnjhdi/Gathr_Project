@@ -44,6 +44,12 @@ class Settings(BaseSettings):
     outbox_poll_seconds: int = Field(default=2, ge=1)
     outbox_batch_size: int = Field(default=20, ge=1, le=200)
 
+    # Per process, per minute. Login and signup are keyed by client IP, enrol by user.
+    rate_limit_enabled: bool = True
+    rate_limit_login_per_minute: int = Field(default=10, ge=1)
+    rate_limit_signup_per_minute: int = Field(default=10, ge=1)
+    rate_limit_enrol_per_minute: int = Field(default=30, ge=1)
+
     cors_origins: str = ""
 
     # Test only: lets the concurrency check show what breaks without the row lock.

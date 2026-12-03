@@ -22,14 +22,19 @@ def waitlist_remaining(waitlist_capacity: int, waitlisted: int) -> int:
     return max(0, waitlist_capacity - waitlisted)
 
 
+MAX_START_HORIZON = timedelta(days=366 * 3)
+
+
 def ensure_future_start(starts_at: datetime, now: datetime) -> None:
-    """A new workshop must start in the future, and the time must carry a timezone."""
+    """A new workshop starts in the future (within 3 years) and its time carries a timezone."""
     if starts_at.tzinfo is None or starts_at.utcoffset() is None:
         raise ValidationFailed(
             "starts_at must include a timezone, for example 2026-12-01T18:00:00Z."
         )
     if starts_at <= now:
         raise ValidationFailed("starts_at must be in the future.")
+    if starts_at - now > MAX_START_HORIZON:
+        raise ValidationFailed("starts_at is more than 3 years away.")
 
 
 def ensure_open(status: WorkshopStatus, starts_at: datetime, now: datetime) -> None:

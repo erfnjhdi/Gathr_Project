@@ -2,7 +2,11 @@ import re
 import secrets
 
 from starlette.datastructures import MutableHeaders
+from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from app.api.error_handlers import problem_json
+from app.api.errors import ProblemType
 
 # Only accept a client-supplied id if it is short and boring (no log injection).
 SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
@@ -35,3 +39,60 @@ class RequestIdMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_with_id)
+
+
+MAX_BODY_BYTES = 64 * 1024  # every real request body here is a few hundred bytes
+BODY_METHODS = {"POST", "PUT", "PATCH"}
+
+
+class BodyLimitMiddleware:
+    """Refuses a request body over `max_bytes` with 413 before any handler or parser sees it.
+
+    A declared Content-Length is checked first. Otherwise (chunked uploads, or a client that
+    lies) the body is read up to the limit, then replayed to the app.
+    """
+
+    def __init__(self, app: ASGIApp, max_bytes: int = MAX_BODY_BYTES) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["method"] not in BODY_METHODS:
+            await self.app(scope, receive, send)
+            return
+
+        declared = dict(scope["headers"]).get(b"content-length", b"")
+        if declared.isdigit() and int(declared) > self.max_bytes:
+            await self._refuse(scope, receive, send)
+            return
+
+        chunks: list[Message] = []
+        size = 0
+        while True:
+            message = await receive()
+            if message["type"] != "http.request":  # the client went away
+                return
+            chunks.append(message)
+            size += len(message.get("body", b""))
+            if size > self.max_bytes:
+                await self._refuse(scope, receive, send)
+                return
+            if not message.get("more_body", False):
+                break
+
+        replay = iter(chunks)
+
+        async def replayed() -> Message:
+            return next(replay, {"type": "http.request", "body": b"", "more_body": False})
+
+        await self.app(scope, replayed, send)
+
+    async def _refuse(self, scope: Scope, receive: Receive, send: Send) -> None:
+        response = problem_json(
+            Request(scope),
+            ProblemType.payload_too_large,
+            "Request body too large",
+            f"The request body may be at most {self.max_bytes} bytes.",
+            headers={"Connection": "close"},
+        )
+        await response(scope, receive, send)

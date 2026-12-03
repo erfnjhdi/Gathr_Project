@@ -199,16 +199,25 @@ const H = {
     if (!pw) throw new Skip("Enter the seed password (SEED_PASSWORD in .env) at the top right.");
     const hit = H.cache[who];
     if (hit && Date.now() - hit.t < 10 * 60e3) return hit.tok;
-    const r = await call("POST", "/auth/token", { body: { email: `${who}@gathr.example.com`, password: pw } });
+    const r = await H.patient("POST", "/auth/token", { body: { email: `${who}@gathr.example.com`, password: pw } });
     if (r.status !== 200) throw new Skip(`Seed login for ${who} failed (${r.status}). Check the seed password and run make seed.`);
     H.cache[who] = { tok: r.data.access_token, t: Date.now() };
     return r.data.access_token;
   },
+  // Signup and login are rate limited per client. A 429 says how long to wait, so wait and retry.
+  async patient(method, path, opts) {
+    for (let i = 0; i < 3; i++) {
+      const r = await call(method, path, opts);
+      if (r.status !== 429) return r;
+      await new Promise((ok) => setTimeout(ok, (Number(r.headers.get("retry-after")) || 5) * 1000));
+    }
+    return call(method, path, opts);
+  },
   async newStudent() {
     const email = `demo-${uid()}@example.com`, password = "demo-pass-" + uid();
-    const s = await call("POST", "/auth/signup", { body: { email, name: "Demo Student", password } });
+    const s = await H.patient("POST", "/auth/signup", { body: { email, name: "Demo Student", password } });
     if (s.status !== 201) throw new Error(`signup failed: ${s.status} ${s.text}`);
-    const l = await call("POST", "/auth/token", { body: { email, password } });
+    const l = await H.patient("POST", "/auth/token", { body: { email, password } });
     if (l.status !== 200) throw new Error(`login failed: ${l.status}`);
     return { email, password, id: s.data.id, token: l.data.access_token };
   },
@@ -246,23 +255,23 @@ const add = (group, id, title, run) => S.push({ group, id, title, run });
 // ===== 4. Authentication =====
 add("auth", "auth-signup", "Signup creates a student and never returns a password", async (c) => {
   const email = `demo-${uid()}@example.com`;
-  const r = await call("POST", "/auth/signup", { body: { email, name: "Demo", password: "demo-pass-12345" } });
+  const r = await H.patient("POST", "/auth/signup", { body: { email, name: "Demo", password: "demo-pass-12345" } });
   c.check("201 Created", r.status === 201, r.status);
   c.check("role is student", r.data && r.data.role === "student", r.data && r.data.role);
   c.check("no password or hash in response", !/password|argon/i.test(r.text));
 });
 add("auth", "auth-escalation", "Signup cannot choose its own role", async (c) => {
-  const r = await call("POST", "/auth/signup", { body: { email: `demo-${uid()}@example.com`, name: "X", password: "demo-pass-12345", role: "admin" } });
+  const r = await H.patient("POST", "/auth/signup", { body: { email: `demo-${uid()}@example.com`, name: "X", password: "demo-pass-12345", role: "admin" } });
   c.check("role field rejected with 422", r.status === 422, r.status);
 });
 add("auth", "auth-duplicate", "Duplicate email is refused", async (c) => {
   const email = `demo-${uid()}@example.com`, body = { email, name: "Demo", password: "demo-pass-12345" };
-  await call("POST", "/auth/signup", { body });
-  const r = await call("POST", "/auth/signup", { body });
+  await H.patient("POST", "/auth/signup", { body });
+  const r = await H.patient("POST", "/auth/signup", { body });
   c.check("409 email_taken", r.status === 409 && r.type === "email_taken", `${r.status} ${r.type}`);
 });
 add("auth", "auth-weak", "Short password is rejected and not echoed back", async (c) => {
-  const r = await call("POST", "/auth/signup", { body: { email: `demo-${uid()}@example.com`, name: "X", password: "abc1234" } });
+  const r = await H.patient("POST", "/auth/signup", { body: { email: `demo-${uid()}@example.com`, name: "X", password: "abc1234" } });
   c.check("422 validation_error", r.status === 422 && r.type === "validation_error", `${r.status} ${r.type}`);
   c.check("submitted password not in the response", !r.text.includes("abc1234"));
 });
@@ -275,8 +284,8 @@ add("auth", "auth-login", "Login returns a signed, short-lived JWT", async (c) =
 });
 add("auth", "auth-wrong", "Wrong password and unknown email give the same 401", async (c) => {
   const s = await H.newStudent();
-  const a = await call("POST", "/auth/token", { body: { email: s.email, password: "definitely-wrong" } });
-  const b = await call("POST", "/auth/token", { body: { email: `nobody-${uid()}@example.com`, password: "definitely-wrong" } });
+  const a = await H.patient("POST", "/auth/token", { body: { email: s.email, password: "definitely-wrong" } });
+  const b = await H.patient("POST", "/auth/token", { body: { email: `nobody-${uid()}@example.com`, password: "definitely-wrong" } });
   c.check("wrong password: 401 invalid_credentials", a.status === 401 && a.type === "invalid_credentials", `${a.status} ${a.type}`);
   c.check("unknown email: 401 invalid_credentials", b.status === 401 && b.type === "invalid_credentials", `${b.status} ${b.type}`);
   c.check("identical message (no account enumeration)", a.data.detail === b.data.detail, a.data.detail);
@@ -358,13 +367,13 @@ add("contract", "contract-reqid", "A client X-Request-ID is echoed back", async 
   c.check("unsafe id is replaced, not echoed", unsafe.headers.get("x-request-id") !== "bad id with spaces!!" && /^req_/.test(unsafe.headers.get("x-request-id")));
 });
 add("contract", "contract-errors", "Malformed JSON, unknown path and wrong method use the same error shape", async (c) => {
-  let r = await call("POST", "/auth/token", { rawBody: '{"email": ' });
+  let r = await H.patient("POST", "/auth/token", { rawBody: '{"email": ' });
   c.check("malformed JSON: 400 bad_request", r.status === 400 && r.type === "bad_request" && isProblem(r), `${r.status} ${r.type}`);
   r = await call("GET", "/does-not-exist");
   c.check("unknown path: 404 problem+json", r.status === 404 && isProblem(r), r.status);
   r = await call("PUT", "/workshops", { body: {} });
   c.check("wrong method: 405 with Allow header", r.status === 405 && isProblem(r) && !!r.headers.get("allow"), `${r.status} allow=${r.headers.get("allow")}`);
-  r = await call("POST", "/auth/token", { body: { email: "a@example.com" } });
+  r = await H.patient("POST", "/auth/token", { body: { email: "a@example.com" } });
   c.check("missing field: 422 names the field", r.status === 422 && r.type === "validation_error" && r.data.detail.includes("password"), r.data && r.data.detail);
 });
 add("contract", "contract-idem", "Enrolling requires the documented Idempotency-Key header", async (c) => {
@@ -603,7 +612,7 @@ function showWho() {
     <pre>${esc(JSON.stringify(p, null, 2))}</pre>`;
 }
 async function login(email, password) {
-  const r = await call("POST", "/auth/token", { body: { email, password } });
+  const r = await H.patient("POST", "/auth/token", { body: { email, password } });
   if (r.status === 200) { me.token = r.data.access_token; me.email = email; showWho(); loadList(); }
   else alert(`Login failed: ${r.status} ${r.type || ""}`);
 }
@@ -643,7 +652,7 @@ document.addEventListener("click", async (e) => {
   if (t.id === "runAll") return runList(GROUPS.flatMap(([g]) => S.filter((s) => s.group === g)));
   if (t.dataset.quick) { const pw = H.seedPw(); if (!pw) return alert("Enter the seed password at the top right."); return login(`${t.dataset.quick}@gathr.example.com`, pw); }
   if (t.id === "doLogin") return login($("#liEmail").value.trim(), $("#liPw").value);
-  if (t.id === "doSignup") { const r = await call("POST", "/auth/signup", { body: { name: $("#suName").value, email: $("#suEmail").value.trim(), password: $("#suPw").value } }); if (r.status === 201) return login($("#suEmail").value.trim(), $("#suPw").value); return; }
+  if (t.id === "doSignup") { const r = await H.patient("POST", "/auth/signup", { body: { name: $("#suName").value, email: $("#suEmail").value.trim(), password: $("#suPw").value } }); if (r.status === 201) return login($("#suEmail").value.trim(), $("#suPw").value); return; }
   if (t.id === "logout") { me.token = null; me.email = null; return showWho(); }
   if (t.id === "breakToken") { if (me.token) { me.token = me.token.slice(0, -3) + "xyz"; } return; }
   if (t.id === "doCreate") { await call("POST", "/workshops", { token: me.token, body: { title: $("#wTitle").value, starts_at: new Date($("#wStart").value).toISOString(), seats_total: +$("#wSeats").value, waitlist_capacity: +$("#wWait").value } }); return loadList(); }

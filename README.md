@@ -21,7 +21,7 @@ Built for SOEN 387 by OmniTech.
 | Errors | Every error is `application/problem+json` with a stable `type` and a `request_id`: validation (422), bad JSON (400), unknown path (404), wrong method (405), unexpected failures (500, no internals) and database down (503 with `Retry-After`). |
 | Contract | The API is described by `openapi.json`, generated from the code and checked in CI-style tests. |
 
-Not built yet (later): rate limiting, containers for the API, listing your own enrolments (`GET /enrolments`), the React console.
+Not built yet (later): containers for the API, the React console.
 
 ## How it works
 
@@ -73,6 +73,12 @@ Every email is first written to the `outbox` table in the same transaction as th
 - Rows left `in_flight` by a crashed worker are reclaimed on the next tick, including at boot.
 - Each message carries a stable `Message-Id` and `X-Gathr-Idempotency-Key` (the outbox id). Delivery is at least once: a crash between sending and recording it can send twice, and the stable id lets the provider or mail client spot the copy. Mailgun does not dedupe by itself.
 - See sent mail at http://127.0.0.1:8025 (`make mail-up` starts MailHog).
+
+### Limits on requests
+
+- A request body over 64 KiB is refused with `413 payload_too_large` before anything parses it. Chunked uploads are counted too.
+- Text fields are trimmed, and control characters (including NUL, which would crash PostgreSQL) are refused with 422. Numbers and booleans must be real JSON numbers and booleans (`"5"` and `true` are not seat counts). A workshop cannot start more than 3 years out. `offset` is capped at 100000 and an `Idempotency-Key` is printable ASCII.
+- Signup and login allow 10 requests a minute per client address, enrolling allows 30 a minute per user. Past that the answer is `429 rate_limited` with a `Retry-After` header. The counters live in each process's memory, so running several API processes multiplies the limit, and behind a proxy the address is the proxy's unless forwarded headers are trusted. Tune with `RATE_LIMIT_*` (see `.env.example`) or turn it off with `RATE_LIMIT_ENABLED=false`.
 
 ### Idempotency
 
@@ -188,7 +194,7 @@ PostgreSQL must be running (`make db-up`). Tests create and use their own databa
 
 | Command | What it does |
 |---|---|
-| `make test` | Runs the whole suite (317 tests today). |
+| `make test` | Runs the whole suite (481 tests today). |
 | `REQUIRE_DB=1 make test` | Same, but fails instead of silently skipping if PostgreSQL is down. Use this before a demo. |
 | `make lint` | Style and common mistakes (ruff). |
 | `make format` | Auto-formats the code. |
@@ -210,6 +216,9 @@ What the suites cover:
 - `test_cancel_confirm_api.py`: cancel and promote, the offer deadline and floor, confirm, and foreign ids getting 404.
 - `test_idempotency_api.py`: replay, key reuse, per-user keys, concurrent identical requests, losing a race rolls everything back.
 - `test_sweep.py`: expiring overdue offers, one promotion per freed seat, two overlapping sweeps, key purge.
+- `test_authorization_api.py`: reading your own enrolments, foreign ids giving 404, the roster and workshop owner rules, and every protected route against missing, forged and expired tokens and stale accounts.
+- `test_input_safety.py`: oversized and odd bodies, NUL bytes, huge numbers, far-future dates, bad ids and query values, odd headers.
+- `test_rate_limit.py`: the limiter on a fake clock, then 429 on login, signup and enrol.
 - `test_mail.py`: templates, the Mailgun and SMTP senders, error classification, header injection, the API key staying out of logs.
 - `test_outbox.py`: claiming, two workers never double-send, retries, dead-letter, compensation, stale reclaim, crashes mid-send and after send.
 - `test_admin_outbox_api.py`: the admin dead-email list and its access rules.
@@ -264,9 +273,9 @@ All settings come from environment variables or `.env` (see `.env.example`). `DA
 
 ## Known limits today
 
-- `GET /enrolments` and `GET /enrolments/{id}` (a student reading their own enrolments) are not built yet; the instructor roster and the responses to enrol, cancel and confirm show the status.
+- `GET /enrolments` is not paginated (a student has few enrolments).
 - A confirm that arrives after the deadline but before the sweep runs is refused with `409 offer_not_available`; the offer is expired on the next sweep tick (30 seconds by default).
 - No reminder email before a workshop starts.
-- Login attempts are not rate limited yet.
+- Rate limits are per process (see Limits on requests).
 - The 405 and 503 responses are real but not yet declared in `openapi.json`.
 - Only the database runs in Docker; the API runs from your virtualenv.

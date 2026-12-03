@@ -55,15 +55,13 @@ def test_wrong_method_is_405_with_allow_header(api_client):
     assert "GET" in r.headers["allow"]
 
 
-def test_not_implemented_stub_uses_the_same_shape():
-    from app.api.deps import get_current_actor
-    from app.domain.actor import Actor
-    from app.domain.enums import Role
+def test_not_implemented_uses_the_same_shape():
+    from app.api.deps import not_implemented
 
     api = create_api()
-    api.dependency_overrides[get_current_actor] = lambda: Actor("usr_aaaa", Role.student)
+    api.add_api_route("/stub", not_implemented)  # no real endpoint is a stub any more
     with TestClient(api, raise_server_exceptions=False) as c:
-        assert_problem(c.get("/enrolments"), 501, "not_implemented")
+        assert_problem(c.get("/stub"), 501, "not_implemented")
 
 
 def test_paths_outside_the_api_prefix_use_the_same_shape():

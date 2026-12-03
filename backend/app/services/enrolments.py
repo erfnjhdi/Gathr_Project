@@ -230,6 +230,32 @@ class EnrolmentService:
         self.session.commit()
         return view
 
+    # ---- read ----
+
+    def get(self, actor: Actor, enrolment_id: str) -> EnrolmentView:
+        """One of the caller's own enrolments. Someone else's id is 404, same as an unknown id."""
+        authz.require_role(actor, Role.student)
+        load_current_user(self.users, actor)
+        enrolment = self.enrolments.get(enrolment_id)
+        workshop = self.workshops.get(enrolment.workshop_id) if enrolment else None
+        if enrolment is None or workshop is None:
+            raise NotFound("Enrolment not found.")
+        authz.assert_can_access_enrolment(
+            actor, enrolment.student_id, workshop.instructor_id, allow_instructor=False
+        )
+        return self._view(workshop, enrolment)
+
+    def list_mine(self, actor: Actor, workshop_id: str | None = None) -> list[EnrolmentView]:
+        """The caller's own enrolments, oldest first. The query itself is scoped to the caller."""
+        authz.require_role(actor, Role.student)
+        load_current_user(self.users, actor)
+        views = []
+        for enrolment in self.enrolments.list_for_student(actor.id, workshop_id):
+            workshop = self.workshops.get(enrolment.workshop_id)
+            assert workshop is not None  # foreign key guarantees it
+            views.append(self._view(workshop, enrolment))
+        return views
+
     # ---- helpers ----
 
     def _lock_enrolment(self, enrolment_id: str) -> tuple[Workshop, Enrolment]:

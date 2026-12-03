@@ -1,7 +1,7 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
-from app.api.deps import SessionDep, SettingsDep
-from app.api.errors import R400, R422, R429, R500, problem_response
+from app.api.deps import SessionDep, SettingsDep, limit_login, limit_signup
+from app.api.errors import R400, R413, R422, R429, R500, problem_response
 from app.api.schemas import SignupRequest, TokenRequest, TokenResponse, UserOut
 from app.services.auth import AuthService
 
@@ -12,12 +12,14 @@ router = APIRouter(prefix="/auth", tags=["auth"])
     "/signup",
     response_model=UserOut,
     status_code=201,
+    dependencies=[Depends(limit_signup)],
     summary="Create a student account",
     description="Public signup always creates a student. Instructors and admins are provisioned "
     "out of band; a role field is never accepted.",
     responses={
         409: problem_response("Email already registered (type email_taken)."),
         **R400,
+        **R413,
         **R422,
         **R429,
         **R500,
@@ -31,10 +33,12 @@ def signup(body: SignupRequest, session: SessionDep, settings: SettingsDep) -> U
 @router.post(
     "/token",
     response_model=TokenResponse,
+    dependencies=[Depends(limit_login)],
     summary="Exchange credentials for a JWT",
     responses={
         401: problem_response("Wrong email or password (type invalid_credentials)."),
         **R400,
+        **R413,
         **R422,
         **R429,
         **R500,

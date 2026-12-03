@@ -1,6 +1,16 @@
+import unicodedata
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from app.domain.enums import EnrolmentStatus, Role, WorkshopStatus
 
@@ -8,6 +18,35 @@ from app.domain.enums import EnrolmentStatus, Role, WorkshopStatus
 WORKSHOP_ID_PATTERN = r"^wsp_[0-9a-f]{4,32}$"
 ENROLMENT_ID_PATTERN = r"^enr_[0-9a-f]{4,32}$"
 USER_ID_PATTERN = r"^usr_[0-9a-f]{4,32}$"
+
+
+def _no_control_chars(value: str) -> str:
+    """NUL crashes PostgreSQL text columns, and other control characters only cause trouble."""
+    if any(unicodedata.category(ch) == "Cc" for ch in value):
+        raise ValueError("Control characters are not allowed.")
+    return value
+
+
+def _no_nul(value: str) -> str:
+    if "\x00" in value:
+        raise ValueError("NUL characters are not allowed.")
+    return value
+
+
+# Display text: trimmed, no control characters.
+Title = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=120),
+    AfterValidator(_no_control_chars),
+]
+PersonName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
+    AfterValidator(_no_control_chars),
+]
+# Passwords are kept exactly as typed (spaces count), only NUL is refused.
+NewPassword = Annotated[str, Field(min_length=8, max_length=128), AfterValidator(_no_nul)]
+LoginPassword = Annotated[str, Field(min_length=1, max_length=128), AfterValidator(_no_nul)]
 
 
 class Schema(BaseModel):
@@ -20,8 +59,8 @@ class Schema(BaseModel):
 
 class SignupRequest(Schema):
     email: EmailStr
-    name: str = Field(min_length=1, max_length=100)
-    password: str = Field(min_length=8, max_length=128)
+    name: PersonName
+    password: NewPassword
 
 
 class UserOut(Schema):
@@ -33,7 +72,7 @@ class UserOut(Schema):
 
 class TokenRequest(Schema):
     email: EmailStr
-    password: str = Field(min_length=1, max_length=128)
+    password: LoginPassword
 
 
 class TokenResponse(Schema):
@@ -46,19 +85,19 @@ class TokenResponse(Schema):
 
 
 class WorkshopCreate(Schema):
-    title: str = Field(min_length=1, max_length=120)
-    starts_at: datetime = Field(description="Must be in the future (UTC).")
-    seats_total: int = Field(ge=1, le=500)
+    title: Title
+    starts_at: datetime = Field(description="Must be in the future (UTC), within 3 years.")
+    seats_total: int = Field(strict=True, ge=1, le=500)
     waitlist_capacity: int = Field(
-        default=10, ge=0, le=20, description="0 disables the waitlist. Range 0 to 20."
+        default=10, strict=True, ge=0, le=20, description="0 disables the waitlist. Range 0 to 20."
     )
 
 
 class WorkshopUpdate(Schema):
     """Partial update. Lowering waitlist_capacity below the current count never evicts anyone."""
 
-    title: str | None = Field(default=None, min_length=1, max_length=120)
-    waitlist_capacity: int | None = Field(default=None, ge=0, le=20)
+    title: Title | None = None
+    waitlist_capacity: int | None = Field(default=None, strict=True, ge=0, le=20)
 
     @model_validator(mode="after")
     def _at_least_one_real_value(self) -> "WorkshopUpdate":
@@ -96,7 +135,9 @@ class EnrolmentCreate(Schema):
     """Only consent travels in the body. The student identity always comes from the token."""
 
     accept_waitlist: bool = Field(
-        default=False, description="If the workshop is full, join the waitlist instead of failing."
+        default=False,
+        strict=True,
+        description="If the workshop is full, join the waitlist instead of failing.",
     )
 
 
