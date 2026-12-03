@@ -112,3 +112,13 @@ def test_database_down_is_503_with_retry_after():
 def test_debug_mode_is_off():
     assert create_api().debug is False
     assert create_app().debug is False
+
+
+def test_request_id_matches_when_the_api_is_mounted_under_the_root_app():
+    """The real deployed app nests the API, so both layers have the middleware."""
+    with TestClient(create_app(), raise_server_exceptions=False) as c:
+        r = c.get("/api/workshops/wsp_0000abcd")
+        assert_problem(r, 404, "not_found")  # also asserts body id == header id
+        r = c.get("/api/nope", headers={"X-Request-ID": "client-trace-98765"})
+        assert r.headers["X-Request-ID"] == "client-trace-98765"
+        assert r.json()["request_id"] == "client-trace-98765"

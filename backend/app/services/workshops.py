@@ -13,7 +13,7 @@ from app.data.repositories import (
 )
 from app.domain import authz, ids, rules
 from app.domain.actor import Actor
-from app.domain.enums import Role
+from app.domain.enums import Role, WorkshopSort
 from app.domain.errors import NotFound, ValidationFailed
 from app.services.identity import load_current_user
 
@@ -84,7 +84,9 @@ class WorkshopService:
             raise NotFound("Workshop not found.")
         return make_view(workshop, self.enrolments.counts(workshop_id))
 
-    def list_published(self, limit: int, offset: int) -> tuple[list[WorkshopView], int]:
-        rows, total = self.workshops.list_published(limit, offset)
+    def list_published(
+        self, limit: int, offset: int, sort: WorkshopSort = WorkshopSort.starts_at
+    ) -> tuple[list[WorkshopView], int]:
+        rows, total = self.workshops.list_published(limit, offset, sort)
         counts = self.enrolments.counts_many([w.id for w in rows])
         return [make_view(w, counts[w.id]) for w in rows], total

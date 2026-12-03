@@ -21,6 +21,7 @@ from app.api.schemas import (
     WorkshopOut,
     WorkshopUpdate,
 )
+from app.domain.enums import WorkshopSort
 from app.services.enrolments import EnrolmentService
 from app.services.workshops import WorkshopService
 
@@ -37,8 +38,14 @@ def list_workshops(
     session: SessionDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
+    sort: Annotated[
+        WorkshopSort,
+        Query(
+            description="starts_at: soonest first (default). newest: most recently created first."
+        ),
+    ] = WorkshopSort.starts_at,
 ) -> WorkshopList:
-    views, total = WorkshopService(session).list_published(limit, offset)
+    views, total = WorkshopService(session).list_published(limit, offset, sort)
     return WorkshopList(
         items=[to_workshop_out(v) for v in views], total=total, limit=limit, offset=offset
     )

@@ -204,6 +204,17 @@
               "default": 0,
               "title": "Offset"
             }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/WorkshopSort",
+              "description": "starts_at: soonest first (default). newest: most recently created first.",
+              "default": "starts_at"
+            },
+            "description": "starts_at: soonest first (default). newest: most recently created first."
           }
         ],
         "responses": {
@@ -1943,6 +1954,14 @@
           "created_at"
         ],
         "title": "WorkshopOut"
+      },
+      "WorkshopSort": {
+        "type": "string",
+        "enum": [
+          "starts_at",
+          "newest"
+        ],
+        "title": "WorkshopSort"
       },
       "WorkshopStatus": {
         "type": "string",

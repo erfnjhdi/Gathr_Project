@@ -12,6 +12,11 @@ class WorkshopStatus(str, Enum):
     cancelled = "cancelled"
 
 
+class WorkshopSort(str, Enum):
+    starts_at = "starts_at"  # soonest first (default)
+    newest = "newest"  # most recently created first
+
+
 class EnrolmentStatus(str, Enum):
     confirmed = "confirmed"
     waitlisted = "waitlisted"

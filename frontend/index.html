@@ -1,0 +1,661 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gathr demo console</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1c2430; --mute:#667085; --line:#e4e7ec;
+          --ok:#12805c; --bad:#c0362c; --warn:#b26a00; --brand:#3b5bdb; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:#1c2430; color:#fff; padding:14px 24px; display:flex; gap:24px; align-items:center; flex-wrap:wrap; }
+  header h1 { margin:0; font-size:20px; }
+  header a { color:#aac4ff; margin-right:14px; }
+  header .seed { margin-left:auto; display:flex; gap:8px; align-items:center; font-size:13px; }
+  main { max-width:1100px; margin:0 auto; padding:20px; }
+  nav { display:flex; gap:6px; margin-bottom:16px; flex-wrap:wrap; }
+  nav button { padding:8px 14px; border:1px solid var(--line); background:#fff; border-radius:8px; cursor:pointer; }
+  nav button.on { background:var(--brand); color:#fff; border-color:var(--brand); }
+  section { display:none; } section.on { display:block; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+  h2.grouphead { display:flex; justify-content:space-between; align-items:center; }
+  h2 { margin:0 0 8px; font-size:16px; } h3 { margin:14px 0 6px; font-size:14px; }
+  p.mute, .mute { color:var(--mute); }
+  input, select { padding:7px 9px; border:1px solid #c9ced6; border-radius:6px; font:inherit; }
+  button.act { padding:7px 12px; border:0; border-radius:6px; background:var(--brand); color:#fff; cursor:pointer; font:inherit; }
+  button.act.alt { background:#475467; } button.act.small { padding:4px 9px; font-size:12px; }
+  button:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--mute); font-weight:600; font-size:12px; text-transform:uppercase; }
+  pre { background:#0f1621; color:#d6e2f5; padding:10px; border-radius:8px; overflow:auto; max-height:320px; margin:6px 0; font-size:12px; white-space:pre-wrap; word-break:break-word; }
+  .pass { color:var(--ok); font-weight:700; } .fail { color:var(--bad); font-weight:700; }
+  .skip { color:var(--warn); font-weight:700; } .pending { color:var(--mute); } .running { color:var(--brand); }
+  .checks { margin:4px 0 0 0; padding:0; list-style:none; font-size:12.5px; }
+  .checks li { padding:1px 0; } .checks .d { color:var(--mute); }
+  .pill { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px; background:#eef1f6; }
+  .pill.ok { background:#dcf5ea; color:var(--ok); } .pill.bad { background:#fde6e3; color:var(--bad); }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; } @media (max-width:800px){ .grid2 { grid-template-columns:1fr; } }
+  .crit { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+  @media (max-width:800px){ .crit { grid-template-columns:1fr 1fr; } }
+  .crit div { border:1px solid var(--line); border-radius:8px; padding:10px; background:#fafbfc; }
+  .crit b { display:block; font-size:12px; color:var(--mute); text-transform:uppercase; }
+  .crit span { font-size:20px; font-weight:700; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Gathr demo console</h1>
+  <div><a href="/api/docs" target="_blank">API docs</a><a href="/api/openapi.json" target="_blank">openapi.json</a></div>
+  <div class="seed">
+    <label for="seedpw">Seed password</label>
+    <input id="seedpw" type="password" placeholder="SEED_PASSWORD from .env" size="24">
+  </div>
+</header>
+
+<main>
+<nav id="tabs">
+  <button data-tab="demo" class="on">Demo script (automated)</button>
+  <button data-tab="hand">Try it by hand</button>
+  <button data-tab="evidence">Contract and evidence</button>
+</nav>
+
+<!-- ============ AUTOMATED DEMO ============ -->
+<section id="demo" class="on">
+  <div class="card">
+    <h2>Week 9 criteria</h2>
+    <p class="mute">Every scenario below calls the real running service through its published HTTP contract and checks the answers. Enter the seed password (top right) first: it lets the page log in as the seeded instructor and admin.</p>
+    <div class="crit">
+      <div><b>1. Published contract</b><span id="sum-contract">0/0</span></div>
+      <div><b>2. Domain and data layers</b><span id="sum-domain">0/0</span></div>
+      <div><b>3. Contended resource</b><span id="sum-concurrency">0/0</span></div>
+      <div><b>4. Authentication</b><span id="sum-auth">0/0</span></div>
+    </div>
+    <div class="row">
+      <button class="act" id="runAll">Run everything</button>
+      <button class="act alt" data-run="contract">Run contract</button>
+      <button class="act alt" data-run="domain">Run domain and data</button>
+      <button class="act alt" data-run="concurrency">Run concurrency</button>
+      <button class="act alt" data-run="auth">Run authentication</button>
+      <span class="mute">Concurrent students:</span>
+      <input id="nStudents" type="number" min="10" max="60" value="30" style="width:70px">
+    </div>
+    <p class="mute">Scenarios create workshops and accounts with random names in the dev database. <code>make db-reset</code> wipes them. Note: a browser sends at most about 6 requests at once to one server, so the browser run is real but gentler than <code>make concurrency</code> (60 truly simultaneous requests, see the Evidence tab).</p>
+  </div>
+  <div id="groups"></div>
+</section>
+
+<!-- ============ BY HAND ============ -->
+<section id="hand">
+  <div class="grid2">
+    <div class="card">
+      <h2>1. Who am I</h2>
+      <div class="row">
+        <button class="act small" data-quick="admin">Admin</button>
+        <button class="act small" data-quick="instructor">Instructor</button>
+        <button class="act small" data-quick="student1">Student 1</button>
+        <button class="act small" data-quick="student2">Student 2</button>
+        <span class="mute">uses the seed password</span>
+      </div>
+      <div class="row">
+        <input id="liEmail" placeholder="email" size="26"><input id="liPw" type="password" placeholder="password" size="14">
+        <button class="act small" id="doLogin">Log in</button>
+      </div>
+      <h3>Sign up as a new student</h3>
+      <div class="row">
+        <input id="suName" placeholder="name" size="12"><input id="suEmail" placeholder="email" size="22"><input id="suPw" type="password" placeholder="password (8+)" size="14">
+        <button class="act small alt" id="doSignup">Sign up</button>
+      </div>
+      <h3>Current identity</h3>
+      <div id="who" class="mute">Not logged in.</div>
+      <div class="row"><button class="act small alt" id="logout">Log out</button>
+        <button class="act small alt" id="breakToken">Corrupt my token</button></div>
+    </div>
+    <div class="card">
+      <h2>2. Create a workshop <span class="mute">(instructor only)</span></h2>
+      <div class="row"><input id="wTitle" value="Pottery basics" size="22"></div>
+      <div class="row">
+        <label>Starts <input id="wStart" type="datetime-local"></label>
+        <label>Seats <input id="wSeats" type="number" value="3" min="1" style="width:64px"></label>
+        <label>Waitlist <input id="wWait" type="number" value="2" min="0" max="20" style="width:64px"></label>
+      </div>
+      <div class="row"><button class="act" id="doCreate">Create workshop</button></div>
+      <p class="mute">Try it as a student or admin to see the 403.</p>
+    </div>
+  </div>
+  <div class="card">
+    <h2>3. Workshops <span class="mute" style="font-weight:400">(newest created first, visible to everyone)</span> <button class="act small alt" id="refresh">Refresh</button></h2>
+    <table><thead><tr><th>Title</th><th>Created</th><th>Starts</th><th>Seats left</th><th>Waitlist left</th><th>Enrol</th></tr></thead>
+      <tbody id="wlist"><tr><td colspan="6" class="mute">Loading...</td></tr></tbody></table>
+  </div>
+  <div class="card">
+    <h2>Response log <button class="act small alt" id="clearLog">Clear</button></h2>
+    <pre id="log">Requests you make by hand appear here, newest first.</pre>
+  </div>
+</section>
+
+<!-- ============ EVIDENCE ============ -->
+<section id="evidence">
+  <div class="card">
+    <h2>Saved concurrency proof (60 simultaneous requests)</h2>
+    <p class="mute">Produced by <code>make concurrency</code>: 60 students, 10 seats, waitlist 10, all requests released at the same instant against the real service. Left: the normal service. Right: the same code with the workshop row lock switched off.</p>
+    <div class="grid2">
+      <div><h3>With the lock <span class="pill ok">protected</span></h3><pre id="evP">Loading...</pre></div>
+      <div><h3>Without the lock <span class="pill bad">unprotected</span></h3><pre id="evU">Loading...</pre></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Published contract</h2>
+    <p class="mute">Read live from <a href="/api/openapi.json" target="_blank">/api/openapi.json</a>. Interactive docs: <a href="/api/docs" target="_blank">/api/docs</a>.</p>
+    <div id="contractInfo" class="mute">Loading...</div>
+    <table><thead><tr><th>Method</th><th>Path</th><th>Summary</th><th>Auth</th></tr></thead><tbody id="ops"></tbody></table>
+  </div>
+</section>
+</main>
+
+<script>
+"use strict";
+const API = "/api";
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const uid = () => Math.random().toString(16).slice(2, 10);
+const future = (days = 7) => new Date(Date.now() + days * 864e5).toISOString();
+const b64u = (v) => btoa(typeof v === "string" ? v : JSON.stringify(v)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+const jwtPayload = (t) => { try { return JSON.parse(atob(t.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))); } catch { return null; } };
+
+// ---------- HTTP ----------
+let logging = true;
+async function call(method, path, opt = {}) {
+  const headers = { ...(opt.headers || {}) };
+  let body;
+  if (opt.rawBody !== undefined) { body = opt.rawBody; headers["content-type"] = "application/json"; }
+  else if (opt.body !== undefined) { body = JSON.stringify(opt.body); headers["content-type"] = "application/json"; }
+  if (opt.token) headers["Authorization"] = "Bearer " + opt.token;
+  const t0 = performance.now();
+  const res = await fetch(API + path, { method, headers, body });
+  const text = await res.text();
+  let data = null; try { data = JSON.parse(text); } catch {}
+  const out = { status: res.status, data, text, headers: res.headers, ms: Math.round(performance.now() - t0),
+                type: data && data.type, contentType: res.headers.get("content-type") || "" };
+  if (logging) logCall(method, path, opt, out);
+  return out;
+}
+function logCall(method, path, opt, r) {
+  const sent = opt.body !== undefined ? " " + JSON.stringify(opt.body).replace(/"password":"[^"]*"/, '"password":"***"') : "";
+  const line = `${new Date().toLocaleTimeString()}  ${method} ${path}${sent}\n  -> ${r.status} (${r.ms} ms)  ${r.text.slice(0, 600)}\n\n`;
+  $("#log").textContent = line + ($("#log").textContent.startsWith("Requests") ? "" : $("#log").textContent);
+}
+
+// ---------- shared helpers for scenarios ----------
+class Skip extends Error {}
+const H = {
+  seedPw: () => $("#seedpw").value.trim(),
+  cache: {},
+  async seedLogin(who) {
+    const pw = H.seedPw();
+    if (!pw) throw new Skip("Enter the seed password (SEED_PASSWORD in .env) at the top right.");
+    const hit = H.cache[who];
+    if (hit && Date.now() - hit.t < 10 * 60e3) return hit.tok;
+    const r = await call("POST", "/auth/token", { body: { email: `${who}@gathr.example.com`, password: pw } });
+    if (r.status !== 200) throw new Skip(`Seed login for ${who} failed (${r.status}). Check the seed password and run make seed.`);
+    H.cache[who] = { tok: r.data.access_token, t: Date.now() };
+    return r.data.access_token;
+  },
+  async newStudent() {
+    const email = `demo-${uid()}@example.com`, password = "demo-pass-" + uid();
+    const s = await call("POST", "/auth/signup", { body: { email, name: "Demo Student", password } });
+    if (s.status !== 201) throw new Error(`signup failed: ${s.status} ${s.text}`);
+    const l = await call("POST", "/auth/token", { body: { email, password } });
+    if (l.status !== 200) throw new Error(`login failed: ${l.status}`);
+    return { email, password, id: s.data.id, token: l.data.access_token };
+  },
+  async workshop(seats, waitlist) {
+    const token = await H.seedLogin("instructor");
+    const r = await call("POST", "/workshops", { token, body: { title: "Demo workshop " + uid(), starts_at: future(), seats_total: seats, waitlist_capacity: waitlist } });
+    if (r.status !== 201) throw new Error(`workshop create failed: ${r.status} ${r.text}`);
+    return r.data;
+  },
+  enrol: (token, wid, accept = false) =>
+    call("POST", `/workshops/${wid}/enrolments`, { token, body: { accept_waitlist: accept }, headers: { "Idempotency-Key": "demo-" + uid() + uid() } }),
+  detail: (wid) => call("GET", "/workshops/" + wid),
+};
+async function inBatches(n, size, fn) {
+  const out = [];
+  for (let i = 0; i < n; i += size) {
+    const part = await Promise.all(Array.from({ length: Math.min(size, n - i) }, (_, j) => fn(i + j)));
+    out.push(...part);
+  }
+  return out;
+}
+const tally = (rs) => {
+  const t = {};
+  for (const r of rs) { const k = r.status + " " + (r.status >= 400 ? (r.type || "?") : (r.data && r.data.status) || ""); t[k] = (t[k] || 0) + 1; }
+  return t;
+};
+const fmt = (t) => Object.entries(t).sort().map(([k, v]) => `${k} x${v}`).join(", ");
+const isProblem = (r) => r.contentType.startsWith("application/problem+json");
+
+// ---------- scenarios ----------
+// Each run(c) calls c.check(label, ok, detail). Throw Skip to skip.
+const S = [];
+const add = (group, id, title, run) => S.push({ group, id, title, run });
+
+// ===== 4. Authentication =====
+add("auth", "auth-signup", "Signup creates a student and never returns a password", async (c) => {
+  const email = `demo-${uid()}@example.com`;
+  const r = await call("POST", "/auth/signup", { body: { email, name: "Demo", password: "demo-pass-12345" } });
+  c.check("201 Created", r.status === 201, r.status);
+  c.check("role is student", r.data && r.data.role === "student", r.data && r.data.role);
+  c.check("no password or hash in response", !/password|argon/i.test(r.text));
+});
+add("auth", "auth-escalation", "Signup cannot choose its own role", async (c) => {
+  const r = await call("POST", "/auth/signup", { body: { email: `demo-${uid()}@example.com`, name: "X", password: "demo-pass-12345", role: "admin" } });
+  c.check("role field rejected with 422", r.status === 422, r.status);
+});
+add("auth", "auth-duplicate", "Duplicate email is refused", async (c) => {
+  const email = `demo-${uid()}@example.com`, body = { email, name: "Demo", password: "demo-pass-12345" };
+  await call("POST", "/auth/signup", { body });
+  const r = await call("POST", "/auth/signup", { body });
+  c.check("409 email_taken", r.status === 409 && r.type === "email_taken", `${r.status} ${r.type}`);
+});
+add("auth", "auth-weak", "Short password is rejected and not echoed back", async (c) => {
+  const r = await call("POST", "/auth/signup", { body: { email: `demo-${uid()}@example.com`, name: "X", password: "abc1234" } });
+  c.check("422 validation_error", r.status === 422 && r.type === "validation_error", `${r.status} ${r.type}`);
+  c.check("submitted password not in the response", !r.text.includes("abc1234"));
+});
+add("auth", "auth-login", "Login returns a signed, short-lived JWT", async (c) => {
+  const s = await H.newStudent();
+  const p = jwtPayload(s.token);
+  c.check("token is a three-part JWT", s.token.split(".").length === 3);
+  c.check("claims: sub, role=student, iat, exp", p && p.sub === s.id && p.role === "student" && p.iat && p.exp, JSON.stringify(p));
+  c.check("lifetime is 15 minutes", p && p.exp - p.iat === 900, p && p.exp - p.iat);
+});
+add("auth", "auth-wrong", "Wrong password and unknown email give the same 401", async (c) => {
+  const s = await H.newStudent();
+  const a = await call("POST", "/auth/token", { body: { email: s.email, password: "definitely-wrong" } });
+  const b = await call("POST", "/auth/token", { body: { email: `nobody-${uid()}@example.com`, password: "definitely-wrong" } });
+  c.check("wrong password: 401 invalid_credentials", a.status === 401 && a.type === "invalid_credentials", `${a.status} ${a.type}`);
+  c.check("unknown email: 401 invalid_credentials", b.status === 401 && b.type === "invalid_credentials", `${b.status} ${b.type}`);
+  c.check("identical message (no account enumeration)", a.data.detail === b.data.detail, a.data.detail);
+});
+add("auth", "auth-notoken", "Protected routes need a token", async (c) => {
+  const r = await call("POST", "/workshops", { body: { title: "x", starts_at: future(), seats_total: 1 } });
+  c.check("401 unauthorized", r.status === 401 && r.type === "unauthorized", `${r.status} ${r.type}`);
+  c.check("WWW-Authenticate: Bearer header", r.headers.get("www-authenticate") === "Bearer");
+});
+add("auth", "auth-tamper", "Tampered and forged tokens are rejected", async (c) => {
+  const s = await H.newStudent();
+  const [h, p, sig] = s.token.split(".");
+  const flipped = sig.slice(0, -2) + (sig.slice(-2) === "AA" ? "BB" : "AA");
+  let r = await call("POST", "/workshops", { token: `${h}.${p}.${flipped}`, body: { title: "x", starts_at: future(), seats_total: 1 } });
+  c.check("altered signature: 401", r.status === 401, r.status);
+  const now = Math.floor(Date.now() / 1000);
+  const promoted = b64u({ sub: jwtPayload(s.token).sub, role: "instructor", iat: now, exp: now + 900 });
+  r = await call("POST", "/workshops", { token: `${h}.${promoted}.${sig}`, body: { title: "x", starts_at: future(), seats_total: 1 } });
+  c.check("role changed to instructor, old signature: 401", r.status === 401, r.status);
+  const none = `${b64u({ alg: "none", typ: "JWT" })}.${b64u({ sub: "usr_000000000000", role: "admin", iat: now, exp: now + 900 })}.`;
+  r = await call("POST", "/workshops", { token: none, body: { title: "x", starts_at: future(), seats_total: 1 } });
+  c.check('"alg: none" token claiming admin: 401', r.status === 401, r.status);
+  r = await call("GET", "/admin/outbox/dead", { token: "not.a.jwt" });
+  c.check("garbage token: 401", r.status === 401, r.status);
+});
+add("auth", "auth-roles", "Roles are enforced: student, instructor and admin", async (c) => {
+  const s = await H.newStudent();
+  const body = { title: "x", starts_at: future(), seats_total: 1 };
+  let r = await call("POST", "/workshops", { token: s.token, body });
+  c.check("student creating a workshop: 403 forbidden", r.status === 403 && r.type === "forbidden", `${r.status} ${r.type}`);
+  const admin = await H.seedLogin("admin");
+  r = await call("POST", "/workshops", { token: admin, body });
+  c.check("admin creating a workshop: 403", r.status === 403, r.status);
+  const instr = await H.seedLogin("instructor");
+  r = await call("POST", "/workshops", { token: instr, body });
+  c.check("instructor creating a workshop: 201", r.status === 201, r.status);
+  const w = r.data;
+  r = await H.enrol(instr, w.id);
+  c.check("instructor enrolling: 403", r.status === 403, r.status);
+  r = await H.enrol(admin, w.id);
+  c.check("admin enrolling: 403", r.status === 403, r.status);
+  r = await H.enrol(s.token, w.id);
+  c.check("student enrolling: 201", r.status === 201, r.status);
+  c.check("workshop owner comes from the token, not the request", w.instructor_id === jwtPayload(instr).sub);
+});
+
+// ===== 1. Published contract =====
+add("contract", "contract-openapi", "OpenAPI 3.1 document is served and describes the API", async (c) => {
+  const r = await call("GET", "/openapi.json");
+  const d = r.data || {};
+  c.check("served at /api/openapi.json", r.status === 200, r.status);
+  c.check("OpenAPI 3.1", String(d.openapi).startsWith("3.1"), d.openapi);
+  const paths = Object.keys(d.paths || {});
+  c.check("documents auth, workshops and enrolments", ["/auth/token", "/auth/signup", "/workshops", "/workshops/{workshop_id}/enrolments"].every((p) => paths.includes(p)), paths.length + " paths");
+  c.check("bearer JWT security scheme declared", d.components && d.components.securitySchemes && d.components.securitySchemes.bearerAuth, "bearerAuth");
+  c.check("Problem error schema declared", d.components && d.components.schemas && d.components.schemas.Problem);
+});
+add("contract", "contract-public", "Public reads need no token and return the documented shape", async (c) => {
+  const r = await call("GET", "/workshops?limit=5");
+  c.check("200 without a token", r.status === 200, r.status);
+  c.check("shape: items, total, limit, offset", r.data && Array.isArray(r.data.items) && "total" in r.data && r.data.limit === 5 && r.data.offset === 0);
+  const bad = await call("GET", "/workshops?limit=1000");
+  c.check("out-of-range limit: 422", bad.status === 422, bad.status);
+});
+add("contract", "contract-problem", "Errors are application/problem+json with a request id", async (c) => {
+  const r = await call("GET", "/workshops/wsp_0000abcd");
+  c.check("404 not_found", r.status === 404 && r.type === "not_found", `${r.status} ${r.type}`);
+  c.check("content-type application/problem+json", isProblem(r), r.contentType);
+  const keys = Object.keys(r.data || {}).sort().join(",");
+  c.check("fields: detail, request_id, status, title, type", keys === "detail,request_id,status,title,type", keys);
+  c.check("request_id equals the X-Request-ID header", r.data.request_id === r.headers.get("x-request-id"), r.data.request_id);
+});
+add("contract", "contract-reqid", "A client X-Request-ID is echoed back", async (c) => {
+  const id = "demo-trace-" + uid();
+  const r = await call("GET", "/workshops/wsp_0000abcd", { headers: { "X-Request-ID": id } });
+  c.check("header echoed", r.headers.get("x-request-id") === id, r.headers.get("x-request-id"));
+  c.check("same id inside the error body", r.data.request_id === id);
+  const unsafe = await call("GET", "/workshops/wsp_0000abcd", { headers: { "X-Request-ID": "bad id with spaces!!" } });
+  c.check("unsafe id is replaced, not echoed", unsafe.headers.get("x-request-id") !== "bad id with spaces!!" && /^req_/.test(unsafe.headers.get("x-request-id")));
+});
+add("contract", "contract-errors", "Malformed JSON, unknown path and wrong method use the same error shape", async (c) => {
+  let r = await call("POST", "/auth/token", { rawBody: '{"email": ' });
+  c.check("malformed JSON: 400 bad_request", r.status === 400 && r.type === "bad_request" && isProblem(r), `${r.status} ${r.type}`);
+  r = await call("GET", "/does-not-exist");
+  c.check("unknown path: 404 problem+json", r.status === 404 && isProblem(r), r.status);
+  r = await call("PUT", "/workshops", { body: {} });
+  c.check("wrong method: 405 with Allow header", r.status === 405 && isProblem(r) && !!r.headers.get("allow"), `${r.status} allow=${r.headers.get("allow")}`);
+  r = await call("POST", "/auth/token", { body: { email: "a@example.com" } });
+  c.check("missing field: 422 names the field", r.status === 422 && r.type === "validation_error" && r.data.detail.includes("password"), r.data && r.data.detail);
+});
+add("contract", "contract-idem", "Enrolling requires the documented Idempotency-Key header", async (c) => {
+  const s = await H.newStudent();
+  const r = await call("POST", "/workshops/wsp_0000abcd/enrolments", { token: s.token, body: {} });
+  c.check("missing header: 422", r.status === 422, r.status);
+  c.check("detail points at the header", /idempotency/i.test(r.data.detail), r.data.detail);
+});
+add("contract", "contract-security", "Contract marks exactly the protected operations as secured", async (c) => {
+  const d = (await call("GET", "/openapi.json")).data;
+  const sec = (m, p) => !!(d.paths[p] && d.paths[p][m] && d.paths[p][m].security);
+  c.check("GET /workshops is public", !sec("get", "/workshops"));
+  c.check("GET /workshops/{id} is public", !sec("get", "/workshops/{workshop_id}"));
+  c.check("POST /auth/token and /auth/signup are public", !sec("post", "/auth/token") && !sec("post", "/auth/signup"));
+  c.check("POST /workshops is secured", sec("post", "/workshops"));
+  c.check("POST enrolments is secured", sec("post", "/workshops/{workshop_id}/enrolments"));
+});
+
+// ===== 2. Domain and data layers =====
+add("domain", "dom-create", "Instructor creates a workshop (data is saved and re-read)", async (c) => {
+  const token = await H.seedLogin("instructor");
+  const w = await H.workshop(3, 2);
+  c.check("created with id wsp_...", /^wsp_/.test(w.id), w.id);
+  c.check("seats_remaining = seats_total, waitlist_remaining = capacity", w.seats_remaining === 3 && w.waitlist_remaining === 2, `${w.seats_remaining}/${w.waitlist_remaining}`);
+  c.check("owner = caller (from the token)", w.instructor_id === jwtPayload(token).sub);
+  c.check("status published", w.status === "published");
+  const again = await H.detail(w.id);
+  c.check("re-read from the database matches", again.status === 200 && again.data.id === w.id && again.data.title === w.title);
+  const list = await call("GET", "/workshops?limit=100");
+  c.check("public list is non-empty and counts workshops", list.status === 200 && list.data.total >= 1 && list.data.items.length >= 1, `total ${list.data.total}`);
+});
+add("domain", "dom-validate", "Business rules reject bad workshops", async (c) => {
+  const token = await H.seedLogin("instructor");
+  const ok = { title: "T", starts_at: future(), seats_total: 5, waitlist_capacity: 2 };
+  const tryit = async (label, patch) => { const r = await call("POST", "/workshops", { token, body: { ...ok, ...patch } }); c.check(label, r.status === 422, r.status); };
+  await tryit("start time in the past", { starts_at: new Date(Date.now() - 36e5).toISOString() });
+  await tryit("start time without a timezone", { starts_at: "2030-01-01T10:00:00" });
+  await tryit("zero seats", { seats_total: 0 });
+  await tryit("more than 500 seats", { seats_total: 501 });
+  await tryit("waitlist capacity above 20", { waitlist_capacity: 21 });
+  await tryit("negative waitlist capacity", { waitlist_capacity: -1 });
+  await tryit("blank title", { title: "   " });
+  await tryit("caller tries to set another owner", { instructor_id: "usr_000000000000" });
+});
+add("domain", "dom-seats", "Seat accounting: each enrolment takes one seat", async (c) => {
+  const w = await H.workshop(3, 2);
+  const left = [];
+  for (let i = 0; i < 3; i++) {
+    const s = await H.newStudent();
+    const r = await H.enrol(s.token, w.id);
+    c.check(`student ${i + 1}: 201 confirmed`, r.status === 201 && r.data.status === "confirmed", `${r.status} ${r.data.status}`);
+    left.push(r.data.seats_remaining);
+  }
+  c.check("seats_remaining went 2, 1, 0", left.join() === "2,1,0", left.join());
+  const d = await H.detail(w.id);
+  c.check("public detail shows 0 seats left", d.data.seats_remaining === 0);
+});
+add("domain", "dom-dup", "A student cannot hold two places in the same workshop", async (c) => {
+  const w = await H.workshop(1, 2);
+  const a = await H.newStudent(), b = await H.newStudent();
+  await H.enrol(a.token, w.id);
+  let r = await H.enrol(a.token, w.id);
+  c.check("confirmed student again: 409 already_enrolled", r.status === 409 && r.type === "already_enrolled", `${r.status} ${r.type}`);
+  await H.enrol(b.token, w.id, true);
+  r = await H.enrol(b.token, w.id, true);
+  c.check("waitlisted student again: 409 already_enrolled", r.status === 409 && r.type === "already_enrolled", `${r.status} ${r.type}`);
+});
+add("domain", "dom-full", "Full workshop: refuse unless the student accepts the waitlist", async (c) => {
+  const w = await H.workshop(1, 2);
+  const a = await H.newStudent(), b = await H.newStudent();
+  await H.enrol(a.token, w.id);
+  const r = await H.enrol(b.token, w.id);
+  c.check("no consent: 409 workshop_full", r.status === 409 && r.type === "workshop_full", `${r.status} ${r.type}`);
+  const d = await H.detail(w.id);
+  c.check("refusal changed nothing (0 seats, 2 waitlist spots)", d.data.seats_remaining === 0 && d.data.waitlist_remaining === 2);
+});
+add("domain", "dom-waitlist", "Waitlist keeps arrival order and reports position", async (c) => {
+  const w = await H.workshop(1, 3);
+  const [a, b, d] = [await H.newStudent(), await H.newStudent(), await H.newStudent()];
+  await H.enrol(a.token, w.id);
+  const r1 = await H.enrol(b.token, w.id, true);
+  const r2 = await H.enrol(d.token, w.id, true);
+  c.check("first waiter: 201 waitlisted, position 1", r1.status === 201 && r1.data.status === "waitlisted" && r1.data.waitlist_position === 1, `${r1.data.status} #${r1.data.waitlist_position}`);
+  c.check("second waiter: position 2", r2.data.waitlist_position === 2, r2.data.waitlist_position);
+  c.check("waitlist_remaining 2 then 1", r1.data.waitlist_remaining === 2 && r2.data.waitlist_remaining === 1, `${r1.data.waitlist_remaining},${r2.data.waitlist_remaining}`);
+  c.check("a waitlisted student does not take a seat", r2.data.seats_remaining === 0);
+});
+add("domain", "dom-wfull", "Waitlist full, and waitlist disabled (capacity 0)", async (c) => {
+  const w = await H.workshop(1, 1);
+  const [a, b, d] = [await H.newStudent(), await H.newStudent(), await H.newStudent()];
+  await H.enrol(a.token, w.id);
+  await H.enrol(b.token, w.id, true);
+  let r = await H.enrol(d.token, w.id, true);
+  c.check("capacity 1 full: 409 waitlist_full", r.status === 409 && r.type === "waitlist_full", `${r.status} ${r.type}`);
+  const w0 = await H.workshop(1, 0);
+  await H.enrol(a.token, w0.id);
+  r = await H.enrol(b.token, w0.id, true);
+  c.check("capacity 0: waitlist never opens (409 waitlist_full)", r.status === 409 && r.type === "waitlist_full", `${r.status} ${r.type}`);
+});
+add("domain", "dom-missing", "Unknown workshops", async (c) => {
+  const s = await H.newStudent();
+  const r = await H.enrol(s.token, "wsp_0000abcd");
+  c.check("enrol in unknown workshop: 404 not_found", r.status === 404 && r.type === "not_found", `${r.status} ${r.type}`);
+  const bad = await H.enrol(s.token, "nope");
+  c.check("malformed id: 422", bad.status === 422, bad.status);
+});
+add("domain", "dom-privacy", "Public data exposes counts only, never students", async (c) => {
+  const w = await H.workshop(2, 1);
+  const s = await H.newStudent();
+  await H.enrol(s.token, w.id);
+  const d = await H.detail(w.id);
+  c.check("student id not in the public response", !d.text.includes(s.id));
+  c.check("student email not in the public response", !d.text.includes(s.email));
+  const keys = Object.keys(d.data).sort().join(",");
+  c.check("only workshop fields are returned", keys === "created_at,id,instructor_id,seats_remaining,seats_total,starts_at,status,title,waitlist_capacity,waitlist_remaining", keys);
+});
+
+// ===== 3. Contended resource =====
+const N = () => Math.max(10, Math.min(60, parseInt($("#nStudents").value, 10) || 30));
+add("concurrency", "con-race", "Many students race for 5 seats and a 5-place waitlist", async (c) => {
+  const n = N();
+  await H.seedLogin("instructor");
+  const w = await H.workshop(5, 5);
+  c.progress(`creating ${n} students...`);
+  const students = await inBatches(n, 6, () => H.newStudent());
+  c.progress(`releasing ${n} enrolments at once...`);
+  const t0 = performance.now();
+  const rs = await Promise.all(students.map((s) => H.enrol(s.token, w.id, true)));
+  const ms = Math.round(performance.now() - t0);
+  const t = tally(rs);
+  c.note(`${n} requests in ${ms} ms: ${fmt(t)}`);
+  const confirmed = rs.filter((r) => r.status === 201 && r.data.status === "confirmed").length;
+  const waitlisted = rs.filter((r) => r.status === 201 && r.data.status === "waitlisted").length;
+  const rejected = rs.filter((r) => r.status === 409 && r.type === "waitlist_full").length;
+  c.check("exactly 5 confirmed (never oversold)", confirmed === 5, confirmed);
+  c.check("exactly 5 waitlisted", waitlisted === 5, waitlisted);
+  c.check(`${n - 10} rejected with 409 waitlist_full`, rejected === n - 10, rejected);
+  c.check("no server errors", !rs.some((r) => r.status >= 500));
+  const positions = rs.filter((r) => r.data && r.data.waitlist_position).map((r) => r.data.waitlist_position).sort();
+  c.check("waitlist positions are 1..5 with no duplicates", positions.join() === "1,2,3,4,5", positions.join());
+  const d = await H.detail(w.id);
+  c.check("database agrees: 0 seats and 0 waitlist places left", d.data.seats_remaining === 0 && d.data.waitlist_remaining === 0, `${d.data.seats_remaining}/${d.data.waitlist_remaining}`);
+});
+add("concurrency", "con-last", "Ten students grab the last seat (no waitlist)", async (c) => {
+  await H.seedLogin("instructor");
+  const w = await H.workshop(1, 0);
+  const students = await inBatches(10, 6, () => H.newStudent());
+  const rs = await Promise.all(students.map((s) => H.enrol(s.token, w.id, false)));
+  c.note(fmt(tally(rs)));
+  c.check("exactly one student gets the seat", rs.filter((r) => r.status === 201).length === 1, rs.filter((r) => r.status === 201).length);
+  c.check("the other 9 get 409 workshop_full", rs.filter((r) => r.status === 409 && r.type === "workshop_full").length === 9);
+  const d = await H.detail(w.id);
+  c.check("seats_remaining is 0, never negative", d.data.seats_remaining === 0, d.data.seats_remaining);
+});
+add("concurrency", "con-double", "One student double-clicks Enrol 10 times at once", async (c) => {
+  await H.seedLogin("instructor");
+  const w = await H.workshop(5, 2);
+  const s = await H.newStudent();
+  const rs = await Promise.all(Array.from({ length: 10 }, () => H.enrol(s.token, w.id, false)));
+  c.note(fmt(tally(rs)));
+  c.check("exactly one 201", rs.filter((r) => r.status === 201).length === 1, rs.filter((r) => r.status === 201).length);
+  c.check("the other 9 are 409 already_enrolled", rs.filter((r) => r.status === 409 && r.type === "already_enrolled").length === 9);
+  const d = await H.detail(w.id);
+  c.check("only one seat was used", d.data.seats_remaining === 4, d.data.seats_remaining);
+});
+
+// ---------- runner / UI ----------
+const GROUPS = [
+  ["contract", "1. Published contract"], ["domain", "2. Domain and data layers"],
+  ["concurrency", "3. Contended resource under concurrency"], ["auth", "4. Authentication"],
+];
+const ICON = { pending: "o", running: "...", pass: "PASS", fail: "FAIL", skip: "SKIP" };
+const results = {};
+
+function renderGroups() {
+  $("#groups").innerHTML = GROUPS.map(([g, name]) => `
+    <div class="card"><h2 class="grouphead"><span>${name}</span>
+      <button class="act small" data-run="${g}">Run all</button></h2>
+    <table><tbody>${S.filter((s) => s.group === g).map((s) => `
+      <tr id="row-${s.id}"><td style="width:62px" class="pending st">o</td>
+        <td><b>${esc(s.title)}</b><div class="mute msg"></div><ul class="checks"></ul></td>
+        <td style="width:70px"><button class="act small alt" data-one="${s.id}">Run</button></td></tr>`).join("")}
+    </tbody></table></div>`).join("");
+  updateSummary();
+}
+function paintRow(s, status, checks, msg) {
+  const row = $("#row-" + s.id);
+  const st = row.querySelector(".st");
+  st.className = status + " st"; st.textContent = ICON[status];
+  row.querySelector(".msg").textContent = msg || "";
+  row.querySelector(".checks").innerHTML = (checks || []).map((k) =>
+    `<li><span class="${k.ok ? "pass" : "fail"}">${k.ok ? "ok" : "X"}</span> ${esc(k.label)}${k.detail !== undefined && k.detail !== "" ? ` <span class="d">(${esc(k.detail)})</span>` : ""}</li>`).join("");
+}
+function updateSummary() {
+  for (const [g] of GROUPS) {
+    const list = S.filter((s) => s.group === g);
+    const pass = list.filter((s) => results[s.id] === "pass").length;
+    const bad = list.some((s) => results[s.id] === "fail");
+    const el = $("#sum-" + g);
+    el.textContent = `${pass}/${list.length}`;
+    el.className = bad ? "fail" : pass === list.length ? "pass" : "";
+  }
+}
+async function runOne(s) {
+  const checks = []; let note = "";
+  paintRow(s, "running", checks, "running...");
+  const c = {
+    check: (label, ok, detail = "") => { checks.push({ label, ok: !!ok, detail }); paintRow(s, "running", checks, note); },
+    note: (t) => { note = t; }, progress: (t) => paintRow(s, "running", checks, t),
+  };
+  let status = "pass";
+  logging = false;
+  try {
+    await s.run(c);
+    if (checks.some((k) => !k.ok) || checks.length === 0) status = "fail";
+  } catch (e) {
+    if (e instanceof Skip) { status = "skip"; note = e.message; }
+    else { status = "fail"; checks.push({ label: "Unexpected error", ok: false, detail: String(e.message || e) }); }
+  } finally { logging = true; }
+  results[s.id] = status;
+  paintRow(s, status, checks, note);
+  updateSummary();
+}
+async function runList(list, btn) {
+  const buttons = $$("button"); buttons.forEach((b) => (b.disabled = true));
+  for (const s of list) await runOne(s);
+  buttons.forEach((b) => (b.disabled = false));
+}
+
+// ---------- by-hand tab ----------
+const me = { token: null, email: null };
+function showWho() {
+  if (!me.token) { $("#who").textContent = "Not logged in."; return; }
+  const p = jwtPayload(me.token);
+  $("#who").innerHTML = `<b>${esc(me.email)}</b> <span class="pill">${esc(p ? p.role : "?")}</span>
+    <pre>${esc(JSON.stringify(p, null, 2))}</pre>`;
+}
+async function login(email, password) {
+  const r = await call("POST", "/auth/token", { body: { email, password } });
+  if (r.status === 200) { me.token = r.data.access_token; me.email = email; showWho(); loadList(); }
+  else alert(`Login failed: ${r.status} ${r.type || ""}`);
+}
+async function loadList() {
+  logging = false; // refreshing the table should not bury the calls you made on purpose
+  const r = await call("GET", "/workshops?limit=50&sort=newest");
+  logging = true;
+  const rows = (r.data && r.data.items) || [];
+  $("#wlist").innerHTML = rows.length ? rows.map((w) => `
+    <tr><td>${esc(w.title)}<div class="mute">${esc(w.id)}</div></td>
+      <td>${esc(new Date(w.created_at).toLocaleString())}</td>
+      <td>${esc(new Date(w.starts_at).toLocaleString())}</td>
+      <td>${w.seats_remaining} / ${w.seats_total}</td>
+      <td>${w.waitlist_remaining} / ${w.waitlist_capacity}</td>
+      <td><button class="act small" data-enrol="${w.id}">Enrol</button>
+          <button class="act small alt" data-wait="${w.id}">Enrol or waitlist</button></td></tr>`).join("")
+    : `<tr><td colspan="6" class="mute">No workshops yet. Log in as the instructor and create one.</td></tr>`;
+}
+async function loadEvidence() {
+  for (const [id, f] of [["#evP", "concurrency_protected.txt"], ["#evU", "concurrency_unprotected.txt"]]) {
+    try { const r = await fetch("/demo/evidence/" + f); $(id).textContent = r.ok ? await r.text() : "Not found. Run make concurrency."; }
+    catch { $(id).textContent = "Could not load."; }
+  }
+  const r = await call("GET", "/openapi.json");
+  const d = r.data || {}; const ops = [];
+  for (const [p, item] of Object.entries(d.paths || {})) for (const [m, op] of Object.entries(item)) ops.push([m.toUpperCase(), p, op.summary || "", op.security ? "bearer JWT" : "public"]);
+  $("#contractInfo").textContent = `${d.info ? d.info.title : ""} v${d.info ? d.info.version : ""}, OpenAPI ${d.openapi}, ${ops.length} operations.`;
+  $("#ops").innerHTML = ops.map((o) => `<tr><td><b>${o[0]}</b></td><td><code>${esc(o[1])}</code></td><td>${esc(o[2])}</td><td>${o[3]}</td></tr>`).join("");
+}
+
+// ---------- wiring ----------
+document.addEventListener("click", async (e) => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.tab) { $$("#tabs button").forEach((b) => b.classList.toggle("on", b === t)); $$("section").forEach((s) => s.classList.toggle("on", s.id === t.dataset.tab)); if (t.dataset.tab === "hand") loadList(); return; }
+  if (t.dataset.one) return runOne(S.find((s) => s.id === t.dataset.one));
+  if (t.dataset.run) return runList(S.filter((s) => s.group === t.dataset.run));
+  if (t.id === "runAll") return runList(GROUPS.flatMap(([g]) => S.filter((s) => s.group === g)));
+  if (t.dataset.quick) { const pw = H.seedPw(); if (!pw) return alert("Enter the seed password at the top right."); return login(`${t.dataset.quick}@gathr.example.com`, pw); }
+  if (t.id === "doLogin") return login($("#liEmail").value.trim(), $("#liPw").value);
+  if (t.id === "doSignup") { const r = await call("POST", "/auth/signup", { body: { name: $("#suName").value, email: $("#suEmail").value.trim(), password: $("#suPw").value } }); if (r.status === 201) return login($("#suEmail").value.trim(), $("#suPw").value); return; }
+  if (t.id === "logout") { me.token = null; me.email = null; return showWho(); }
+  if (t.id === "breakToken") { if (me.token) { me.token = me.token.slice(0, -3) + "xyz"; } return; }
+  if (t.id === "doCreate") { await call("POST", "/workshops", { token: me.token, body: { title: $("#wTitle").value, starts_at: new Date($("#wStart").value).toISOString(), seats_total: +$("#wSeats").value, waitlist_capacity: +$("#wWait").value } }); return loadList(); }
+  if (t.id === "refresh") return loadList();
+  if (t.id === "clearLog") { $("#log").textContent = ""; return; }
+  if (t.dataset.enrol || t.dataset.wait) { const id = t.dataset.enrol || t.dataset.wait; await H.enrol(me.token, id, !!t.dataset.wait); return loadList(); }
+});
+$("#seedpw").value = localStorage.getItem("gathr_seed_pw") || "";
+$("#seedpw").addEventListener("input", (e) => { localStorage.setItem("gathr_seed_pw", e.target.value); H.cache = {}; });
+const d0 = new Date(Date.now() + 7 * 864e5); d0.setMinutes(d0.getMinutes() - d0.getTimezoneOffset());
+$("#wStart").value = d0.toISOString().slice(0, 16);
+renderGroups(); loadEvidence();
+</script>
+</body>
+</html>

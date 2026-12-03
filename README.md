@@ -17,7 +17,7 @@ Built for SOEN 387 by OmniTech.
 | Errors | Every error is `application/problem+json` with a stable `type` and a `request_id`: validation (422), bad JSON (400), unknown path (404), wrong method (405), unexpected failures (500, no internals) and database down (503 with `Retry-After`). |
 | Contract | The API is described by `openapi.json`, generated from the code and checked in CI-style tests. |
 
-Not built yet (later): cancelling, promotion from the waitlist, idempotent replay, emails, rate limiting, containers for the API, the demo frontend.
+Not built yet (later): cancelling, promotion from the waitlist, idempotent replay, emails, rate limiting, containers for the API, the React console.
 
 ## How it works
 
@@ -82,13 +82,30 @@ Demo accounts created by `make seed` (all use `SEED_PASSWORD`):
 
 ```bash
 make db-up      # if the database is not already running
-make run        # http://127.0.0.1:8000
+make run        # http://127.0.0.1:8000  (demo console at /demo/)
 ```
 
 - Interactive docs (try requests in the browser): http://127.0.0.1:8000/api/docs
 - All endpoints live under `/api`.
 
 Stop it with `Ctrl+C`. `make db-down` stops PostgreSQL and keeps the data. `make db-reset` wipes the database and rebuilds it (then run `make seed` again).
+
+## Demo console (browser)
+
+With the service running (`make run`), open **http://127.0.0.1:8000/demo/**. The page calls the real API over HTTP, same as any client.
+
+1. Type the seed password (`SEED_PASSWORD` from your `.env`) in the top right. It is stored only in your browser.
+2. **Demo script (automated)** tab: press **Run everything**. 28 scenarios run against the live service and are grouped by the four Week 9 criteria, each with a pass or fail counter:
+   - **Published contract** (7): the OpenAPI document is served, public and secured routes match it, every error is `application/problem+json` with a request id, malformed JSON, unknown path, wrong method and missing `Idempotency-Key` are handled.
+   - **Domain and data layers** (9): workshop creation and its validation rules, seat accounting, duplicates, full workshop with and without waitlist consent, waitlist order and position, waitlist full or disabled, unknown ids, and that public data shows counts only, never students.
+   - **Contended resource** (3): a configurable crowd (default 30 students) races for 5 seats and a 5-place waitlist, ten students grab the last seat, and one student double-clicks Enrol ten times at once. Seats are never oversold.
+   - **Authentication** (9): signup, no role escalation, duplicate email, weak password, JWT claims and lifetime, wrong password and unknown email look the same, missing token, tampered and forged tokens (including `alg: none`), and role checks for student, instructor and admin.
+3. **Try it by hand** tab: log in as admin, instructor or a student with one click, create workshops, enrol, and watch the raw responses. The workshops table is public (every role and logged-out visitors see it) and lists the newest created first, so a workshop you just made is the first row. Try a student creating a workshop (403), an admin enrolling (403), or press "Corrupt my token" then act (401).
+4. **Contract and evidence** tab: the saved 60-request concurrency proof (with and without the lock) and a live table of every operation in the contract.
+
+To watch the concurrency scenarios fail on purpose, start the lock-less server in a second terminal with `make run-unsafe`, open **http://127.0.0.1:8001/demo/**, enter the seed password and run the concurrency group: seats get oversold (for example 6 confirmed in 5 seats) and requests fail with 500. Never run this mode outside a demo.
+
+Notes: a browser sends at most about 6 requests at once to one server, so the in-page race is real but gentler than `make concurrency` (60 simultaneous requests). The scenarios create workshops and `demo-...@example.com` students in the dev database; `make db-reset` clears them.
 
 ## Try it by hand (curl)
 
@@ -129,12 +146,13 @@ PostgreSQL must be running (`make db-up`). Tests create and use their own databa
 
 | Command | What it does |
 |---|---|
-| `make test` | Runs the whole suite (174 tests today). |
+| `make test` | Runs the whole suite (181 tests today). |
 | `REQUIRE_DB=1 make test` | Same, but fails instead of silently skipping if PostgreSQL is down. Use this before a demo. |
 | `make lint` | Style and common mistakes (ruff). |
 | `make format` | Auto-formats the code. |
 | `make openapi-check` | Fails if `openapi.json` is out of date. Run `make openapi` to regenerate it. |
 | `make migrate-check` | Fails if the models and the migrations disagree. |
+| `make run-unsafe` | Demo only: the service with the row lock off, on port 8001 (see Demo console). |
 | `make concurrency` | The 60-request concurrency proof, with and without the lock (see below). |
 
 Run one file: `cd backend && ../.venv/bin/pytest tests/test_enrolments_api.py -q`.
@@ -147,6 +165,7 @@ What the suites cover:
 - `test_domain.py`: pure business rules.
 - `test_error_model.py`: every error path uses the same shape, never leaks internals or submitted values, and the database-down case.
 - `test_concurrency.py`: 60 simultaneous enrolments against the running service, with and without the lock.
+- `test_demo_page.py`: the demo console and evidence are served and stay out of the contract.
 - `test_contract.py`, `test_architecture.py`: the published contract and the layering rules.
 
 ### Concurrency proof
@@ -182,7 +201,7 @@ Gathr/
   evidence/       saved outputs of `make concurrency`
   docker-compose.yml   PostgreSQL for development
   Makefile        every command above
-  frontend/       demo UI (later)
+  frontend/       demo console (index.html, no build step)
 ```
 
 ## Configuration

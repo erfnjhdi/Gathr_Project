@@ -1,0 +1,134 @@
+RUN COMMANDS
+
+
+=== START ===
+
+# Start Docker Desktop first (open the app), then start PostgreSQL
+make db-up
+
+# Start the API and the demo site (Ctrl+C to stop)
+make run
+
+# Demo console (log in with SEED_PASSWORD from .env)
+http://127.0.0.1:8000/demo/
+
+# Interactive API docs and the contract file
+http://127.0.0.1:8000/api/docs
+http://127.0.0.1:8000/api/openapi.json
+
+# Same service with the workshop row lock turned OFF, on port 8001 (second terminal)
+make run-unsafe
+
+# Demo console on the lock-off server
+http://127.0.0.1:8001/demo/
+
+
+=== CONCURRENCY ===
+
+# 60 simultaneous enrolments, lock ON then lock OFF; saves results to evidence/
+make concurrency
+
+# Lock ON only (expect: 10 confirmed, 10 waitlisted, 40 rejected)
+cd backend && ../.venv/bin/python scripts/concurrency_check.py --mode protected
+
+# Lock OFF only (expect: seats oversold and 500 errors)
+cd backend && ../.venv/bin/python scripts/concurrency_check.py --mode unprotected
+
+# Concurrency as tests (lock on passes, lock off must fail)
+cd backend && ../.venv/bin/pytest -v tests/test_concurrency.py
+
+# Proof the workshop row is really locked during an enrolment
+cd backend && ../.venv/bin/pytest -v tests/test_repositories.py -k lock
+cd backend && ../.venv/bin/pytest -v tests/test_enrolments_api.py -k locked
+
+# Saved results of the last concurrency run
+cat evidence/concurrency_protected.txt
+cat evidence/concurrency_unprotected.txt
+
+
+=== TESTS ===
+
+# All tests (fails instead of skipping if the database is down)
+REQUIRE_DB=1 make test
+
+# Style and common mistakes
+make lint
+
+# Contract file matches the code
+make openapi-check
+
+# Database models match the migrations
+make migrate-check
+
+# Regenerate the contract file
+make openapi
+
+
+=== TESTS BY TOPIC ===
+
+# Published contract and error format
+cd backend && ../.venv/bin/pytest -v tests/test_contract.py tests/test_error_model.py
+
+# Domain rules, seats, waitlist, workshops
+cd backend && ../.venv/bin/pytest -v tests/test_domain.py tests/test_enrolments_api.py tests/test_workshops_api.py
+
+# Data layer, constraints, migrations
+cd backend && ../.venv/bin/pytest -v tests/test_repositories.py tests/test_constraints.py tests/test_migrations.py
+
+# Authentication: passwords, tokens, signup, login
+cd backend && ../.venv/bin/pytest -v tests/test_security.py tests/test_auth_api.py
+
+# Forged and tampered tokens only
+cd backend && ../.venv/bin/pytest -v tests/test_security.py -k "tamper or none or other_algorithm or wrong_signature"
+
+# Layer rules (which code may import which)
+cd backend && ../.venv/bin/pytest -v tests/test_architecture.py
+
+# Run any tests whose name contains a word
+cd backend && ../.venv/bin/pytest -v -k "waitlist"
+
+
+=== DATABASE ===
+
+# Open the database shell (\dt lists tables, \q quits)
+docker exec -it gathr-db-1 psql -U gathr -d gathr
+
+# Inside psql: enrolments by status
+SELECT status, count(*) FROM enrolments GROUP BY status;
+
+# Inside psql: latest workshops
+SELECT id, title, seats_total, waitlist_capacity, created_at FROM workshops ORDER BY created_at DESC LIMIT 5;
+
+# Inside psql: who is enrolled where
+SELECT w.title, u.email, e.status, e.waitlist_seq FROM enrolments e JOIN workshops w ON w.id = e.workshop_id JOIN users u ON u.id = e.student_id ORDER BY e.created_at DESC LIMIT 20;
+
+# Inside psql: queued emails (not sent yet)
+SELECT kind, recipient, status FROM outbox ORDER BY created_at DESC LIMIT 10;
+
+# Create the tables (first time or after a reset)
+make migrate
+
+# Create the demo accounts (admin, instructor, student1, student2)
+make seed
+
+# Wipe all data and rebuild the database (then run make seed)
+make db-reset
+
+
+=== STOP ===
+
+# Stop the API: press Ctrl+C in its terminal
+
+# Stop PostgreSQL (data is kept)
+make db-down
+
+
+=== FIRST TIME SETUP ===
+
+# Create the virtual environment and install dependencies
+make venv
+
+# Create .env, then set JWT_SECRET (32+ characters) and SEED_PASSWORD
+cp .env.example .env
+
+# Then: make db-up, make migrate, make seed, make run

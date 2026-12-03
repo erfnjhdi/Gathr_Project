@@ -2,7 +2,7 @@ PY := .venv/bin/python
 BACKEND := backend
 ALEMBIC := cd $(BACKEND) && ../.venv/bin/alembic
 
-.PHONY: venv lint format test openapi openapi-check run db-up db-down db-reset migrate migrate-check seed concurrency
+.PHONY: venv lint format test openapi openapi-check run db-up db-down db-reset migrate migrate-check seed concurrency run-unsafe
 
 venv:
 	python3 -m venv .venv
@@ -53,3 +53,8 @@ concurrency:
 	mkdir -p evidence
 	cd $(BACKEND) && ../.venv/bin/python scripts/concurrency_check.py --mode protected | tee ../evidence/concurrency_protected.txt
 	cd $(BACKEND) && ../.venv/bin/python scripts/concurrency_check.py --mode unprotected | tee ../evidence/concurrency_unprotected.txt
+
+# Demo only: the same service with the workshop row lock OFF, on port 8001. Run the demo
+# page's concurrency scenarios against http://127.0.0.1:8001/demo/ to watch them fail.
+run-unsafe:
+	cd $(BACKEND) && UNSAFE_DISABLE_WORKSHOP_LOCK=true ../.venv/bin/uvicorn app.main:app --port 8001

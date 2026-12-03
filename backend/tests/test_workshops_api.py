@@ -222,6 +222,30 @@ def test_list_shows_only_published_in_start_order_with_pagination(client, sessio
     assert [w.id for w in second.items] == [later.id] and second.total == 2
 
 
+def test_list_can_be_sorted_by_newest_created(client, session, instructor):
+    from sqlalchemy import text
+
+    first = make_workshop(session, instructor)  # starts soonest, created first
+    first.starts_at = datetime.now(timezone.utc) + timedelta(days=1)
+    last = make_workshop(session, instructor)  # starts latest, created last
+    last.starts_at = datetime.now(timezone.utc) + timedelta(days=30)
+    session.flush()
+    session.execute(
+        text("UPDATE workshops SET created_at = now() - interval '1 hour' WHERE id = :i"),
+        {"i": first.id},
+    )
+    session.commit()
+
+    by_start = client.get("/workshops").json()["items"]
+    newest = client.get("/workshops?sort=newest").json()["items"]
+    assert [w["id"] for w in by_start] == [first.id, last.id]
+    assert [w["id"] for w in newest] == [last.id, first.id]
+
+
+def test_unknown_sort_value_is_rejected(client):
+    assert client.get("/workshops?sort=oldest").status_code == 422
+
+
 @pytest.mark.parametrize("query", ["limit=0", "limit=101", "offset=-1", "limit=abc"])
 def test_list_validates_paging(client, query):
     assert client.get(f"/workshops?{query}").status_code == 422

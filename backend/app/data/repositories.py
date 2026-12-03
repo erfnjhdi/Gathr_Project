@@ -8,7 +8,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.data.models import Enrolment, IdempotencyKey, Outbox, User, Workshop
-from app.domain.enums import EnrolmentStatus, WorkshopStatus
+from app.domain.enums import EnrolmentStatus, WorkshopSort, WorkshopStatus
 
 
 @dataclass(frozen=True)
@@ -58,15 +58,17 @@ class WorkshopRepository:
             .execution_options(populate_existing=True)
         )
 
-    def list_published(self, limit: int, offset: int) -> tuple[list[Workshop], int]:
+    def list_published(
+        self, limit: int, offset: int, sort: WorkshopSort = WorkshopSort.starts_at
+    ) -> tuple[list[Workshop], int]:
         published = Workshop.status == WorkshopStatus.published.value
         total = self.session.scalar(select(func.count()).select_from(Workshop).where(published))
+        if sort == WorkshopSort.newest:
+            order = (Workshop.created_at.desc(), Workshop.id.desc())
+        else:
+            order = (Workshop.starts_at, Workshop.id)
         rows = self.session.scalars(
-            select(Workshop)
-            .where(published)
-            .order_by(Workshop.starts_at, Workshop.id)
-            .limit(limit)
-            .offset(offset)
+            select(Workshop).where(published).order_by(*order).limit(limit).offset(offset)
         ).all()
         return list(rows), total or 0
 
