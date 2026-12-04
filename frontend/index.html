@@ -124,9 +124,11 @@
         <label>Starts <input id="wStart" type="datetime-local"></label>
         <label>Seats <input id="wSeats" type="number" value="3" min="1" style="width:64px"></label>
         <label>Waitlist <input id="wWait" type="number" value="2" min="0" max="20" style="width:64px"></label>
+        <label>Offer window (hours) <input id="wOffer" type="number" min="1" max="24" placeholder="default" style="width:80px"></label>
       </div>
       <div class="row"><button class="act" id="doCreate">Create workshop</button></div>
-      <p class="mute">Try it as a student or admin to see the 403.</p>
+      <div id="createOut" class="mute"></div>
+      <p class="mute">Try it as a student or admin to see the 403. The offer window is how long a promoted student has to confirm a seat (1 to 24 hours, blank for the service default). It is fixed once the workshop exists.</p>
     </div>
   </div>
   <div class="card">
@@ -137,14 +139,25 @@
       <button class="act small alt" id="filterMine">Only mine</button>
       <button class="act small alt" id="filterAll">All</button>
       <span class="mute" id="filterNote"></span></div>
-    <table><thead><tr><th>Title</th><th>Created</th><th>Starts</th><th>Seats left</th><th>Waitlist left</th><th>Enrol</th></tr></thead>
-      <tbody id="wlist"><tr><td colspan="6" class="mute">Loading...</td></tr></tbody></table>
+    <table><thead><tr><th>Title</th><th>Created</th><th>Starts</th><th>Seats left</th><th>Waitlist left</th><th>Offer window</th><th>Enrol</th></tr></thead>
+      <tbody id="wlist"><tr><td colspan="7" class="mute">Loading...</td></tr></tbody></table>
   </div>
   <div class="card">
     <h2>4. My enrolments <span class="mute" style="font-weight:400">(students: log in as Student 1 or 2)</span> <button class="act small alt" id="refreshMine">Refresh</button></h2>
     <p class="mute">Cancel one to free a seat: the longest-waiting student is offered it and the offer shows its deadline. Switch to that student and press Confirm.</p>
     <table><thead><tr><th>Enrolment</th><th>Status</th><th>Waitlist position</th><th>Confirm before</th><th>Actions</th></tr></thead>
       <tbody id="mine"><tr><td colspan="5" class="mute">Log in as a student.</td></tr></tbody></table>
+  </div>
+  <div class="card">
+    <h2>5. Instructor subscription</h2>
+    <p class="mute">An instructor needs an active subscription to create and edit workshops. Cancelling, rosters and everything students do never depend on it. An admin records the end date; no payment is processed. Log in as the instructor to read your own, or as the admin to record one (days from now, negative to end it).</p>
+    <div class="row"><button class="act small" id="mySub">My subscription (instructor)</button></div>
+    <div class="row">
+      <input id="subId" placeholder="usr_... instructor id" size="24">
+      <label>Days from now <input id="subDays" type="number" value="30" style="width:80px"></label>
+      <button class="act small alt" id="doSub">Record it (admin)</button>
+    </div>
+    <div id="subOut" class="mute"></div>
   </div>
   <div class="card">
     <h2>Response log <button class="act small alt" id="clearLog">Clear</button></h2>
@@ -163,7 +176,7 @@
     </div>
   </div>
   <div class="card">
-    <h2>Contract evolution: v1 to v1.1 <span class="pill ok">additive only</span></h2>
+    <h2>Contract evolution: v1 to the current contract <span class="pill ok">additive only</span></h2>
     <p class="mute">Produced by <code>make contract-diff</code>: the frozen first contract compared with the current one. Anything that could break an existing client would be listed as breaking.</p>
     <pre id="evD">Loading...</pre>
   </div>
@@ -509,7 +522,7 @@ add("domain", "dom-privacy", "Public data exposes counts only, never students", 
   c.check("student id not in the public response", !d.text.includes(s.id));
   c.check("student email not in the public response", !d.text.includes(s.email));
   const keys = Object.keys(d.data).sort().join(",");
-  c.check("only workshop fields are returned", keys === "created_at,id,instructor_id,seats_remaining,seats_total,starts_at,status,title,waitlist_capacity,waitlist_remaining", keys);
+  c.check("only workshop fields are returned", keys === "created_at,id,instructor_id,offer_window_hours,seats_remaining,seats_total,starts_at,status,title,waitlist_capacity,waitlist_remaining", keys);
 });
 
 // ===== 3. Contended resource =====
@@ -585,7 +598,8 @@ add("offers", "off-promote", "Cancelling a seat offers it to the head of the wai
   c.check("A cancels: 200 cancelled", r.status === 200 && r.data.status === "cancelled", `${r.status} ${r.data && r.data.status}`);
   const b = await ENR.get(q.b.token, q.eb.id);
   c.check("B is now offered the seat", b.data.status === "offered", b.data.status);
-  c.check("offer carries promotion_deadline about 24 hours ahead", b.data.promotion_deadline && hoursAhead(b.data.promotion_deadline) > 23 && hoursAhead(b.data.promotion_deadline) <= 24.1, b.data.promotion_deadline);
+  const win = q.w.offer_window_hours;
+  c.check(`offer carries a promotion_deadline about ${win} hours ahead (the workshop's offer window)`, b.data.promotion_deadline && hoursAhead(b.data.promotion_deadline) > win - 0.1 && hoursAhead(b.data.promotion_deadline) <= win + 0.1, b.data.promotion_deadline);
   c.check("offered enrolment has no waitlist position", b.data.waitlist_position === null || b.data.waitlist_position === undefined);
   const cc = await ENR.get(q.c.token, q.ec.id);
   c.check("C moved up to waitlist position 1", cc.data.status === "waitlisted" && cc.data.waitlist_position === 1, cc.data.waitlist_position);
@@ -668,6 +682,29 @@ add("offers", "off-reads", "Students read only their own enrolments", async (c) 
   c.check("an instructor has no enrolments: 403", asInstr.status === 403, asInstr.status);
   const anon = await call("GET", "/enrolments");
   c.check("no token: 401", anon.status === 401, anon.status);
+});
+
+add("offers", "off-window", "Offer window: chosen at creation, bounded, then locked (added in v1.2)", async (c) => {
+  const instr = await H.seedLogin("instructor");
+  const mk = (extra) => call("POST", "/workshops", { token: instr, body: { title: "Demo window " + uid(), starts_at: future(), seats_total: 1, waitlist_capacity: 1, ...extra } });
+  const def = await mk({});
+  c.check("omitted: the service default is used", def.status === 201 && Number.isInteger(def.data.offer_window_hours) && def.data.offer_window_hours >= 1 && def.data.offer_window_hours <= 24, `${def.status} ${def.data && def.data.offer_window_hours}`);
+  const six = await mk({ offer_window_hours: 6 });
+  c.check("chosen at creation: 201 and echoed back as 6", six.status === 201 && six.data.offer_window_hours === 6, `${six.status} ${six.data && six.data.offer_window_hours}`);
+  for (const bad of [0, 25, "6", 6.5, true, null]) {
+    const r = await mk({ offer_window_hours: bad });
+    c.check(`${JSON.stringify(bad)} is refused: 422`, r.status === 422 && r.type === "validation_error", `${r.status} ${r.type}`);
+  }
+  const edit = await call("PATCH", "/workshops/" + six.data.id, { token: instr, body: { offer_window_hours: 24 } });
+  c.check("editing it later is refused: 422", edit.status === 422 && edit.data.detail.includes("offer_window_hours"), `${edit.status} ${edit.data && edit.data.detail}`);
+  const after = await H.detail(six.data.id);
+  c.check("the workshop still has its original 6 hours", after.data.offer_window_hours === 6, after.data.offer_window_hours);
+  const one = await call("POST", "/workshops", { token: instr, body: { title: "Demo 1h " + uid(), starts_at: future(), seats_total: 1, waitlist_capacity: 1, offer_window_hours: 1 } });
+  const [a, b] = [await H.newStudent(), await H.newStudent()];
+  const ea = (await H.enrol(a.token, one.data.id)).data, eb = (await H.enrol(b.token, one.data.id, true)).data;
+  await ENR.cancel(a.token, ea.id);
+  const offer = await ENR.get(b.token, eb.id);
+  c.check("a 1 hour window gives the promoted student about 1 hour", offer.data.status === "offered" && hoursAhead(offer.data.promotion_deadline) > 0.9 && hoursAhead(offer.data.promotion_deadline) <= 1.01, offer.data.promotion_deadline);
 });
 
 // ===== 6. Management and operations =====
@@ -764,6 +801,41 @@ add("ops", "ops-ratelimit", "Rate limiting: too many enrol attempts get 429", as
   c.check("after 30 in a minute: 429 rate_limited", limited.length >= 1 && limited[0].type === "rate_limited" && isProblem(limited[0]), limited.length);
   c.check("Retry-After tells the client when to retry", limited.length > 0 && Number(limited[0].headers.get("retry-after")) > 0, limited[0] && limited[0].headers.get("retry-after"));
 });
+add("ops", "ops-subscription", "Instructor subscription gates creating and editing (added in v1.2)", async (c) => {
+  const admin = await H.seedLogin("admin"), instr = await H.seedLogin("instructor");
+  const id = jwtPayload(instr).sub, s = await H.newStudent();
+  const iso = (days) => new Date(Date.now() + days * 864e5).toISOString();
+  const put = (token, who, until) => call("PUT", `/admin/instructors/${who}/subscription`, { token, body: { active_until: until } });
+  const create = () => call("POST", "/workshops", { token: instr, body: { title: "Demo sub " + uid(), starts_at: future(), seats_total: 2, waitlist_capacity: 1 } });
+  const first = await call("GET", "/subscription", { token: instr });
+  c.check("the instructor reads their subscription: 200 active", first.status === 200 && first.data.active === true, `${first.status} ${first.data && first.data.active}`);
+  const w1 = await H.workshop(2, 1), w2 = await H.workshop(2, 1); // made while subscribed
+  try {
+    const ended = await put(admin, id, iso(-1));
+    c.check("admin ends it with a past date: 200, no longer active", ended.status === 200 && ended.data.active === false, `${ended.status}`);
+    const blocked = await create();
+    c.check("creating a workshop now: 403 forbidden mentioning the subscription", blocked.status === 403 && blocked.type === "forbidden" && /subscription/i.test(blocked.data.detail), `${blocked.status} ${blocked.data && blocked.data.detail}`);
+    const edit = await call("PATCH", "/workshops/" + w1.id, { token: instr, body: { title: "x" } });
+    c.check("editing a workshop now: 403 forbidden", edit.status === 403 && edit.type === "forbidden", edit.status);
+    const roster = await call("GET", `/workshops/${w1.id}/enrolments`, { token: instr });
+    c.check("reading the roster still works: 200", roster.status === 200, roster.status);
+    const e = await H.enrol(s.token, w2.id);
+    c.check("students can still enrol in the instructor's workshops: 201", e.status === 201, e.status);
+    const cancel = await call("DELETE", "/workshops/" + w1.id, { token: instr });
+    c.check("cancelling a workshop still works: 200", cancel.status === 200 && cancel.data.status === "cancelled", cancel.status);
+    const renewed = await put(admin, id, iso(30));
+    c.check("admin renews for 30 days: 200 active", renewed.status === 200 && renewed.data.active === true, renewed.status);
+    c.check("creating a workshop works again: 201", (await create()).status === 201);
+  } finally {
+    await put(admin, id, first.data.active_until); // leave the seeded instructor as we found them
+  }
+  c.check("a student cannot record a subscription: 403", (await put(s.token, id, iso(30))).status === 403);
+  c.check("an instructor cannot renew their own: 403", (await put(instr, id, iso(30))).status === 403);
+  c.check("no token: 401", (await put(null, id, iso(30))).status === 401);
+  c.check("an id that is not an instructor: 404", (await put(admin, jwtPayload(s.token).sub, iso(30))).status === 404);
+  c.check("a date without a timezone: 422", (await put(admin, id, "2030-01-01T00:00:00")).status === 422);
+  c.check("a student cannot read a subscription: 403", (await call("GET", "/subscription", { token: s.token })).status === 403);
+});
 add("ops", "ops-health", "Health probes are outside the contract", async (c) => {
   const live = await fetch("/healthz"), ready = await fetch("/readyz");
   const lj = await live.json(), rj = await ready.json();
@@ -859,14 +931,20 @@ async function loadList() {
   logging = true;
   const rows = (r.data && r.data.items) || [];
   $("#wlist").innerHTML = rows.length ? rows.map((w) => `
-    <tr><td>${esc(w.title)}<div class="mute">${esc(w.id)}</div></td>
+    <tr><td>${esc(w.title)}<div class="mute">${esc(w.id)}</div><div class="mute">by ${esc(w.instructor_id)}</div></td>
       <td>${esc(new Date(w.created_at).toLocaleString())}</td>
       <td>${esc(new Date(w.starts_at).toLocaleString())}</td>
       <td>${w.seats_remaining} / ${w.seats_total}</td>
       <td>${w.waitlist_remaining} / ${w.waitlist_capacity}</td>
+      <td>${w.offer_window_hours} h</td>
       <td><button class="act small" data-enrol="${w.id}">Enrol</button>
           <button class="act small alt" data-wait="${w.id}">Enrol or waitlist</button></td></tr>`).join("")
-    : `<tr><td colspan="6" class="mute">No workshops yet. Log in as the instructor and create one.</td></tr>`;
+    : `<tr><td colspan="7" class="mute">No workshops yet. Log in as the instructor and create one.</td></tr>`;
+}
+function showSub(r) {
+  $("#subOut").textContent = r.status === 200
+    ? `${r.data.instructor_id}: ${r.data.active ? "active" : "NOT active"}, until ${r.data.active_until ? new Date(r.data.active_until).toLocaleString() : "never recorded"}`
+    : `${r.status} ${(r.data && r.data.detail) || r.text}`;
 }
 async function loadMine() {
   if (!me.token) return;
@@ -908,7 +986,9 @@ document.addEventListener("click", async (e) => {
   if (t.id === "doSignup") { const r = await H.patient("POST", "/auth/signup", { body: { name: $("#suName").value, email: $("#suEmail").value.trim(), password: $("#suPw").value } }); if (r.status === 201) return login($("#suEmail").value.trim(), $("#suPw").value); return; }
   if (t.id === "logout") { me.token = null; me.email = null; $("#mine").innerHTML = `<tr><td colspan="5" class="mute">Log in as a student.</td></tr>`; return showWho(); }
   if (t.id === "breakToken") { if (me.token) { me.token = me.token.slice(0, -3) + "xyz"; } return; }
-  if (t.id === "doCreate") { await call("POST", "/workshops", { token: me.token, body: { title: $("#wTitle").value, starts_at: new Date($("#wStart").value).toISOString(), seats_total: +$("#wSeats").value, waitlist_capacity: +$("#wWait").value } }); return loadList(); }
+  if (t.id === "doCreate") { const r = await call("POST", "/workshops", { token: me.token, body: { title: $("#wTitle").value, starts_at: new Date($("#wStart").value).toISOString(), seats_total: +$("#wSeats").value, waitlist_capacity: +$("#wWait").value, ...($("#wOffer").value ? { offer_window_hours: +$("#wOffer").value } : {}) } }); $("#createOut").innerHTML = r.status === 201 ? `<span class="pass">Created</span> ${esc(r.data.id)} with an offer window of ${r.data.offer_window_hours} h.` : `<span class="fail">${r.status}</span> ${esc((r.data && r.data.detail) || r.text)}`; return loadList(); }
+  if (t.id === "mySub") { const r = await call("GET", "/subscription", { token: me.token }); return showSub(r); }
+  if (t.id === "doSub") { const id = $("#subId").value.trim(); const until = new Date(Date.now() + (+$("#subDays").value) * 864e5).toISOString(); const r = await call("PUT", `/admin/instructors/${encodeURIComponent(id)}/subscription`, { token: me.token, body: { active_until: until } }); return showSub(r); }
   if (t.id === "refresh") return loadList();
   if (t.id === "refreshMine") return loadMine();
   if (t.id === "doFilter") { instrFilter = $("#fInstr").value.trim(); return loadList(); }

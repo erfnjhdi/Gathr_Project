@@ -1,10 +1,16 @@
 # Gathr
 
-Gathr is a workshop enrolment backend. Instructors publish workshops with a fixed number of seats. Students enrol, and when a workshop is full they can join a waitlist. The core promise: **a seat is never double-booked, even when many students enrol at the same instant.**
+**Company:** OmniTech. **Product:** Gathr. **Founder:** Erfan Jahedi (solo), SOEN 387, Section F, Fall 2026.
 
-Built for SOEN 387 by OmniTech.
+Gathr is a workshop enrolment backend. Instructors publish workshops with a fixed number of seats. Students enrol, and when a workshop is full they can join a waitlist. A cancelled seat is offered to the longest-waiting student automatically. The core promise: **a seat is never double-booked, even when many students enrol at the same instant.**
 
-> Status: core product complete (accounts, workshops, enrolment, waitlist, cancel and promote, idempotent retries, deadline sweep). Emails now send. Rate limiting and containers are next. Sections marked "later" are placeholders and are filled in as the remaining steps land.
+It is an API, not a hosted site: its clients are programs (an instructor's own landing page, a partner platform, the demo console in `frontend/`). The contract is `openapi.json`.
+
+**Tech stack:** Python 3.10, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16, Argon2 and JWT, structlog, pytest, Schemathesis, Docker Compose, GitHub Actions. Email goes through Mailgun in production and MailHog locally.
+
+**Documents:** the project report is `docs/Gathr_Report.docx`, the AI assistant log is `AI_LOG.md`.
+
+**Quick start:** `make venv`, `cp .env.example .env` (set `JWT_SECRET` and `SEED_PASSWORD`), `make up`, `make seed`. Details under "Setup" and "Run the service".
 
 ## What it does today
 
@@ -12,16 +18,17 @@ Built for SOEN 387 by OmniTech.
 |---|---|
 | Accounts | Sign up as a student, log in, get a short-lived JWT (15 minutes). Passwords are stored as Argon2 hashes. |
 | Roles | `student`, `instructor`, `admin`. Checked on every protected request and re-checked against the database before privileged actions. |
-| Workshops | Instructors create workshops (title, start time, seats, waitlist capacity). Anyone can list and read them. Only counts are public, never student names. |
+| Workshops | Instructors with an active subscription create workshops (title, start time, seats, waitlist capacity, and optionally the offer window). Anyone can list and read them. Only counts are public, never student names. |
 | Enrolment | A student enrols. If seats remain they are confirmed. If the workshop is full they get a clear 409, or, if they agreed with `accept_waitlist`, a waitlist spot with a position. |
-| Cancel and promote | A student (or the workshop's instructor) cancels an enrolment. The freed seat is offered to the longest-waiting student in the same transaction, with a deadline of 24 hours or the time left before the workshop, whichever is shorter. |
+| Cancel and promote | A student (or the workshop's instructor) cancels an enrolment. The freed seat is offered to the longest-waiting student in the same transaction, with a deadline of the workshop's offer window or the time left before the workshop, whichever is shorter. The offer window is 12 hours unless the instructor chose another value (1 to 24 hours) when creating the workshop. |
 | Confirm an offer | The promoted student confirms with `POST /enrolments/{id}/confirmation`. If they do not before the deadline, the sweep expires the offer and offers the seat to the next student. |
-| Manage workshops | The owning instructor edits the title and waitlist capacity, cancels the workshop (cancels every enrolment and queues emails) and reads the roster. Anyone else gets 404. |
+| Manage workshops | The owning instructor (with an active subscription) edits the title and waitlist capacity, cancels the workshop (cancels every enrolment and queues emails) and reads the roster. Anyone else gets 404. The offer window is fixed at creation and cannot be edited. |
+| Subscriptions | An instructor needs an active subscription to create and edit workshops, and reads it with `GET /subscription`. An admin records the end date with `PUT /admin/instructors/{id}/subscription`. Cancelling, rosters and everything students do never depend on it, so a lapse never strands students. Billing is only recorded: no payment is processed. |
 | Safe retries | `Idempotency-Key` on enrol and confirm: repeating the same request returns the original result with 200 instead of acting twice. |
 | Errors | Every error is `application/problem+json` with a stable `type` and a `request_id`: validation (422), bad JSON (400), unknown path (404), wrong method (405), unexpected failures (500, no internals) and database down (503 with `Retry-After`). |
 | Contract | The API is described by `openapi.json`, generated from the code and checked in CI-style tests. |
 
-Not built yet (later): containers for the API, the React console.
+Not built: card payments (an admin records subscriptions by hand). The only frontend is the demo console in `frontend/`, a single HTML page.
 
 ## How it works
 
@@ -60,6 +67,7 @@ offered  --deadline passes-->  expired (the sweep)  -->  next student is offered
 ```
 
 - An offered seat still counts as taken, so nobody else can grab it while the offer is open.
+- How long the student has is the workshop's own offer window: chosen by the instructor when creating it (1 to 24 hours), the service default of 12 hours (`OFFER_WINDOW_HOURS`) if left out, and never editable afterwards. Changing the default later does not change existing workshops.
 - If less than 2 hours remain before the workshop, no offer is made: the seat stays free and the instructor is told.
 - The sweep runs inside `make worker` (every 30 seconds) or alone with `make sweep` (one tick). It is safe to run twice at once: each expiry re-checks its state under the workshop lock.
 
@@ -77,8 +85,8 @@ Every email is first written to the `outbox` table in the same transaction as th
 ### Limits on requests
 
 - A request body over 64 KiB is refused with `413 payload_too_large` before anything parses it. Chunked uploads are counted too.
-- Text fields are trimmed, and control characters (including NUL, which would crash PostgreSQL) are refused with 422. Numbers and booleans must be real JSON numbers and booleans (`"5"` and `true` are not seat counts). A workshop cannot start more than 3 years out. `offset` is capped at 100000 and an `Idempotency-Key` is printable ASCII.
-- Signup and login allow 10 requests a minute per client address, enrolling allows 30 a minute per user. Past that the answer is `429 rate_limited` with a `Retry-After` header. The counters live in each process's memory, so running several API processes multiplies the limit, and behind a proxy the address is the proxy's unless forwarded headers are trusted. Tune with `RATE_LIMIT_*` (see `.env.example`) or turn it off with `RATE_LIMIT_ENABLED=false`.
+- Text fields are trimmed, and control characters (including NUL, which would crash PostgreSQL) are refused with 422. Numbers and booleans must be real JSON numbers and booleans (`"5"` and `true` are not seat counts). A workshop cannot start more than 3 years out, and its offer window is 1 to 24 hours. `offset` is capped at 100000 and an `Idempotency-Key` is printable ASCII.
+- Signup and login allow 10 requests a minute per client address, enrolling allows 30 a minute per user. Past that the answer is `429 rate_limited` with a `Retry-After` header. The counters live in each process's memory, so running several API processes multiplies the limit, and behind a proxy the address is the proxy's unless forwarded headers are trusted. Tune with `RATE_LIMIT_*` (see `.env.example`) or turn it off with `RATE_LIMIT_ENABLED=false`. The demo console signs up many students from one address, and logs each one in, so for local demos set `RATE_LIMIT_SIGNUP_PER_MINUTE=300` and `RATE_LIMIT_LOGIN_PER_MINUTE=300` in your `.env` (the console otherwise waits out each 429, so a full run takes ten minutes or more). Keep the enrol limit: the console's rate-limit scenario uses it. Never raise the login limit on a real deployment, it is what slows password guessing.
 
 ### Idempotency
 
@@ -122,7 +130,7 @@ Demo accounts created by `make seed` (all use `SEED_PASSWORD`):
 | Email | Role |
 |---|---|
 | `admin@gathr.example.com` | admin |
-| `instructor@gathr.example.com` | instructor |
+| `instructor@gathr.example.com` | instructor (starts with a one-year subscription) |
 | `student1@gathr.example.com` | student |
 | `student2@gathr.example.com` | student |
 
@@ -158,13 +166,17 @@ The api listens on http://127.0.0.1:8000 and the MailHog inbox is at http://127.
 With the service running (`make run`), open **http://127.0.0.1:8000/demo/**. The page calls the real API over HTTP, same as any client.
 
 1. Type the seed password (`SEED_PASSWORD` from your `.env`) in the top right. It is stored only in your browser.
-2. **Demo script (automated)** tab: press **Run everything**. 28 scenarios run against the live service and are grouped by the four Week 9 criteria, each with a pass or fail counter:
+2. **Demo script (automated)** tab: press **Run everything**. 44 scenarios run against the live service in six groups, each with a pass or fail counter. Groups 1 to 4 are the original Week 9 criteria, groups 5 and 6 cover everything built after:
    - **Published contract** (7): the OpenAPI document is served, public and secured routes match it, every error is `application/problem+json` with a request id, malformed JSON, unknown path, wrong method and missing `Idempotency-Key` are handled.
    - **Domain and data layers** (9): workshop creation and its validation rules, seat accounting, duplicates, full workshop with and without waitlist consent, waitlist order and position, waitlist full or disabled, unknown ids, and that public data shows counts only, never students.
    - **Contended resource** (3): a configurable crowd (default 30 students) races for 5 seats and a 5-place waitlist, ten students grab the last seat, and one student double-clicks Enrol ten times at once. Seats are never oversold.
    - **Authentication** (9): signup, no role escalation, duplicate email, weak password, JWT claims and lifetime, wrong password and unknown email look the same, missing token, tampered and forged tokens (including `alg: none`), and role checks for student, instructor and admin.
-3. **Try it by hand** tab: log in as admin, instructor or a student with one click, create workshops, enrol, and watch the raw responses. The workshops table is public (every role and logged-out visitors see it) and lists the newest created first, so a workshop you just made is the first row. Try a student creating a workshop (403), an admin enrolling (403), or press "Corrupt my token" then act (401).
-4. **Contract and evidence** tab: the saved 60-request concurrency proof (with and without the lock) and a live table of every operation in the contract.
+   - **Waitlist, offers and retries** (7): cancelling a seat offers it to the waitlist head with a `promotion_deadline` that matches the workshop's offer window, the offer window itself (chosen at creation, bounds, locked afterwards, drives the deadline), confirming an offer and retrying the confirmation, someone else's enrolment looking exactly like an unknown one (404), idempotent enrol (replay, key reuse, per-user keys), cancelling twice and instructor cancel, and students reading only their own enrolments.
+   - **Management and operations** (9): owner-only workshop edit, the roster, cancelling a workshop, the `instructor_id` filter, the instructor subscription (ending it blocks creating and editing but not students, cancelling or the roster, then renewing it), the admin dead-email list, hostile input (413, NUL bytes, wrong types), rate limiting (429 with `Retry-After`) and the health probes.
+3. **Try it by hand** tab: log in as admin, instructor or a student with one click, create workshops (with an optional offer window), enrol, check or record an instructor subscription, and watch the raw responses. The workshops table is public (every role and logged-out visitors see it) and lists the newest created first, so a workshop you just made is the first row. Try a student creating a workshop (403), an admin enrolling (403), or press "Corrupt my token" then act (401).
+4. **Contract and evidence** tab: the saved 60-request concurrency proof (with and without the lock), the contract diff against v1, and a live table of every operation in the contract.
+
+On the **Try it by hand** tab, a student can also see **My enrolments** (status, waitlist position, the deadline of an offer) with Cancel and Confirm buttons, and the workshops table can be filtered by instructor. To watch the main story: log in as Student 1, enrol in a one-seat workshop, log in as Student 2 and join its waitlist, switch back and cancel, then switch to Student 2 and confirm the offer.
 
 To watch the concurrency scenarios fail on purpose, start the lock-less server in a second terminal with `make run-unsafe`, open **http://127.0.0.1:8001/demo/**, enter the seed password and run the concurrency group: seats get oversold (for example 6 confirmed in 5 seats) and requests fail with 500. Never run this mode outside a demo.
 
@@ -209,7 +221,7 @@ PostgreSQL must be running (`make db-up`). Tests create and use their own databa
 
 | Command | What it does |
 |---|---|
-| `make test` | Runs the whole suite (541 tests today). |
+| `make test` | Runs the whole suite (582 tests today). |
 | `REQUIRE_DB=1 make test` | Same, but fails instead of silently skipping if PostgreSQL is down. Use this before a demo. |
 | `make lint` | Style and common mistakes (ruff). |
 | `make format` | Auto-formats the code. |
@@ -274,14 +286,19 @@ Starts the real service on a throwaway database (`gathr_conformance`, rate limit
 
 Settings are in `backend/schemathesis.toml`. Two things are deliberate: the stateful phase is off (DELETE here cancels and the record stays readable, and a reused `Idempotency-Key` is a designed 422, both covered by their own tests), and a few operations may answer 422 to a valid-looking body, because the rule depends on the clock or on earlier requests (a start time in the past, a reserved email domain, a reused key).
 
-### Contract evolution (v1 to v1.1)
+### Contract evolution (v1 to the current contract)
 
-`backend/contract/openapi_v1.json` is the frozen first contract. v1.1 made two additive changes and nothing else:
+`backend/contract/openapi_v1.json` is the frozen first contract. Two rounds of additive changes followed and nothing else. v1.1:
 
 - `GET /workshops` takes an optional `instructor_id` filter (same `usr_` id format, 422 if malformed, unknown id gives an empty page, `total` follows the filter).
 - Enrolment responses carry an optional `promotion_deadline`: the time by which an offered seat must be confirmed. It is present only while the status is `offered`, otherwise null.
 
-`make contract-diff` compares the two files and exits 1 on anything that could break a v1 client: a removed path, operation, parameter, response status or property, a changed type or constraint, or a new required request field. Its output is saved to `evidence/contract_diff.txt` (8 additions, 0 breaking changes). `tests/test_contract_evolution.py` also tries seven deliberate breakages to prove the checker catches them, and replays an idempotency record stored before the field existed. The Schemathesis run is unchanged and still passes.
+v1.2:
+
+- `POST /workshops` takes an optional `offer_window_hours` (1 to 24). Workshop responses carry it. It cannot be edited: `PATCH` refuses it with a 422.
+- `GET /subscription` (instructor) and `PUT /admin/instructors/{id}/subscription` (admin) are new operations.
+
+`make contract-diff` compares the two files and exits 1 on anything that could break a v1 client: a removed path, operation, parameter, response status or property, a changed type or constraint, or a new required request field. Its output is saved to `evidence/contract_diff.txt` (16 additions, 0 breaking changes). `tests/test_contract_evolution.py` also tries seven deliberate breakages to prove the checker catches them, and replays an idempotency record stored before the field existed. The Schemathesis run is unchanged and still passes.
 
 ### Continuous integration
 
@@ -294,16 +311,18 @@ Gathr/
   backend/
     app/
       api/        routers, schemas, error handlers, middleware
-      services/   use cases (auth, workshops, enrolments, promotion, idempotency)
+      services/   use cases (auth, workshops, enrolments, promotion, billing, idempotency)
       worker/     email worker and deadline sweep (python -m app.worker.main)
       domain/     pure rules, errors, roles
       data/       models, repositories, session, seed
       core/       settings, password hashing, JWT
     migrations/   Alembic migrations
-    scripts/      export_openapi.py, seed.py, concurrency_check.py
+    contract/     openapi_v1.json, the frozen first contract
+    scripts/      export_openapi.py, contract_diff.py, conformance_check.py, concurrency_check.py, seed.py
     tests/
   openapi.json    the published API contract (generated)
-  evidence/       saved outputs of `make concurrency`
+  evidence/       saved outputs of the concurrency proof, conformance run and contract diff
+  docs/           the project report (Word file) and the architecture diagram
   Dockerfile, docker-compose.yml   the image, and database, api, worker and MailHog
   Makefile        every command above
   frontend/       demo console (index.html, no build step)
@@ -315,10 +334,11 @@ All settings come from environment variables or `.env` (see `.env.example`). `DA
 
 ## Known limits today
 
+- Subscriptions are recorded by an admin, not paid for online: there is no card payment, invoice or renewal reminder. A payment provider would call the same service after a successful charge.
+- A subscription date is stored in UTC and limited to the years 2000 to 2100; an earlier or later date is stored as the nearest limit.
 - `GET /enrolments` is not paginated (a student has few enrolments).
 - A confirm that arrives after the deadline but before the sweep runs is refused with `409 offer_not_available`; the offer is expired on the next sweep tick (30 seconds by default).
 - No reminder email before a workshop starts.
 - Rate limits are per process (see Limits on requests).
 - The 405 and 503 responses are real but not yet declared in `openapi.json`.
 - The worker has no health check of its own (it has no port); watch its logs.
-- The container image has no Node build stage until the React console exists.

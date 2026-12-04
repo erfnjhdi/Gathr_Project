@@ -1,6 +1,5 @@
 # One image for the API and the worker. Build context is this folder.
-# The demo console is a single static page, so there is no Node build stage yet; the React
-# console (Part B) adds one that builds into frontend/ before the final stage copies it.
+# The demo console is a single static page, so the image has no Node build stage.
 
 FROM python:3.10-slim AS deps
 WORKDIR /build
