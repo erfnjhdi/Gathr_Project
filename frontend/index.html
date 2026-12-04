@@ -38,7 +38,7 @@
   .pill { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px; background:#eef1f6; }
   .pill.ok { background:#dcf5ea; color:var(--ok); } .pill.bad { background:#fde6e3; color:var(--bad); }
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; } @media (max-width:800px){ .grid2 { grid-template-columns:1fr; } }
-  .crit { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+  .crit { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
   @media (max-width:800px){ .crit { grid-template-columns:1fr 1fr; } }
   .crit div { border:1px solid var(--line); border-radius:8px; padding:10px; background:#fafbfc; }
   .crit b { display:block; font-size:12px; color:var(--mute); text-transform:uppercase; }
@@ -65,13 +65,15 @@
 <!-- ============ AUTOMATED DEMO ============ -->
 <section id="demo" class="on">
   <div class="card">
-    <h2>Week 9 criteria</h2>
+    <h2>Scenario groups</h2>
     <p class="mute">Every scenario below calls the real running service through its published HTTP contract and checks the answers. Enter the seed password (top right) first: it lets the page log in as the seeded instructor and admin.</p>
     <div class="crit">
       <div><b>1. Published contract</b><span id="sum-contract">0/0</span></div>
       <div><b>2. Domain and data layers</b><span id="sum-domain">0/0</span></div>
       <div><b>3. Contended resource</b><span id="sum-concurrency">0/0</span></div>
       <div><b>4. Authentication</b><span id="sum-auth">0/0</span></div>
+      <div><b>5. Waitlist, offers, retries</b><span id="sum-offers">0/0</span></div>
+      <div><b>6. Management and operations</b><span id="sum-ops">0/0</span></div>
     </div>
     <div class="row">
       <button class="act" id="runAll">Run everything</button>
@@ -79,6 +81,8 @@
       <button class="act alt" data-run="domain">Run domain and data</button>
       <button class="act alt" data-run="concurrency">Run concurrency</button>
       <button class="act alt" data-run="auth">Run authentication</button>
+      <button class="act alt" data-run="offers">Run waitlist and offers</button>
+      <button class="act alt" data-run="ops">Run management and operations</button>
       <span class="mute">Concurrent students:</span>
       <input id="nStudents" type="number" min="10" max="60" value="30" style="width:70px">
     </div>
@@ -127,8 +131,20 @@
   </div>
   <div class="card">
     <h2>3. Workshops <span class="mute" style="font-weight:400">(newest created first, visible to everyone)</span> <button class="act small alt" id="refresh">Refresh</button></h2>
+    <div class="row"><span class="mute">Only one instructor:</span>
+      <input id="fInstr" placeholder="usr_... (instructor_id)" size="22">
+      <button class="act small" id="doFilter">Filter</button>
+      <button class="act small alt" id="filterMine">Only mine</button>
+      <button class="act small alt" id="filterAll">All</button>
+      <span class="mute" id="filterNote"></span></div>
     <table><thead><tr><th>Title</th><th>Created</th><th>Starts</th><th>Seats left</th><th>Waitlist left</th><th>Enrol</th></tr></thead>
       <tbody id="wlist"><tr><td colspan="6" class="mute">Loading...</td></tr></tbody></table>
+  </div>
+  <div class="card">
+    <h2>4. My enrolments <span class="mute" style="font-weight:400">(students: log in as Student 1 or 2)</span> <button class="act small alt" id="refreshMine">Refresh</button></h2>
+    <p class="mute">Cancel one to free a seat: the longest-waiting student is offered it and the offer shows its deadline. Switch to that student and press Confirm.</p>
+    <table><thead><tr><th>Enrolment</th><th>Status</th><th>Waitlist position</th><th>Confirm before</th><th>Actions</th></tr></thead>
+      <tbody id="mine"><tr><td colspan="5" class="mute">Log in as a student.</td></tr></tbody></table>
   </div>
   <div class="card">
     <h2>Response log <button class="act small alt" id="clearLog">Clear</button></h2>
@@ -145,6 +161,11 @@
       <div><h3>With the lock <span class="pill ok">protected</span></h3><pre id="evP">Loading...</pre></div>
       <div><h3>Without the lock <span class="pill bad">unprotected</span></h3><pre id="evU">Loading...</pre></div>
     </div>
+  </div>
+  <div class="card">
+    <h2>Contract evolution: v1 to v1.1 <span class="pill ok">additive only</span></h2>
+    <p class="mute">Produced by <code>make contract-diff</code>: the frozen first contract compared with the current one. Anything that could break an existing client would be listed as breaking.</p>
+    <pre id="evD">Loading...</pre>
   </div>
   <div class="card">
     <h2>Published contract</h2>
@@ -540,10 +561,223 @@ add("concurrency", "con-double", "One student double-clicks Enrol 10 times at on
   c.check("only one seat was used", d.data.seats_remaining === 4, d.data.seats_remaining);
 });
 
+// ===== 5. Waitlist, offers and retries =====
+const ENR = {
+  cancel: (token, id) => call("DELETE", "/enrolments/" + id, { token }),
+  confirm: (token, id, key) => call("POST", `/enrolments/${id}/confirmation`, { token, headers: { "Idempotency-Key": key || "demo-" + uid() + uid() } }),
+  get: (token, id) => call("GET", "/enrolments/" + id, { token }),
+  mine: (token) => call("GET", "/enrolments", { token }),
+};
+const hoursAhead = (iso) => (new Date(iso).getTime() - Date.now()) / 36e5;
+// One seat taken by A, B and C waitlisted in that order.
+async function queue() {
+  const w = await H.workshop(1, 3);
+  const [a, b, c] = [await H.newStudent(), await H.newStudent(), await H.newStudent()];
+  const ea = (await H.enrol(a.token, w.id)).data;
+  const eb = (await H.enrol(b.token, w.id, true)).data;
+  const ec = (await H.enrol(c.token, w.id, true)).data;
+  return { w, a, b, c, ea, eb, ec };
+}
+add("offers", "off-promote", "Cancelling a seat offers it to the head of the waitlist", async (c) => {
+  const q = await queue();
+  c.check("setup: A confirmed, B waitlisted #1, C waitlisted #2", q.ea.status === "confirmed" && q.eb.waitlist_position === 1 && q.ec.waitlist_position === 2);
+  const r = await ENR.cancel(q.a.token, q.ea.id);
+  c.check("A cancels: 200 cancelled", r.status === 200 && r.data.status === "cancelled", `${r.status} ${r.data && r.data.status}`);
+  const b = await ENR.get(q.b.token, q.eb.id);
+  c.check("B is now offered the seat", b.data.status === "offered", b.data.status);
+  c.check("offer carries promotion_deadline about 24 hours ahead", b.data.promotion_deadline && hoursAhead(b.data.promotion_deadline) > 23 && hoursAhead(b.data.promotion_deadline) <= 24.1, b.data.promotion_deadline);
+  c.check("offered enrolment has no waitlist position", b.data.waitlist_position === null || b.data.waitlist_position === undefined);
+  const cc = await ENR.get(q.c.token, q.ec.id);
+  c.check("C moved up to waitlist position 1", cc.data.status === "waitlisted" && cc.data.waitlist_position === 1, cc.data.waitlist_position);
+  c.check("a waitlisted enrolment has no deadline", cc.data.promotion_deadline === null || cc.data.promotion_deadline === undefined);
+  const d = await H.detail(q.w.id);
+  c.check("the offered seat still counts as taken (0 left)", d.data.seats_remaining === 0, d.data.seats_remaining);
+});
+add("offers", "off-confirm", "Confirming an offer, and retrying the confirmation", async (c) => {
+  const q = await queue();
+  await ENR.cancel(q.a.token, q.ea.id);
+  const key = "demo-confirm-" + uid();
+  const r = await ENR.confirm(q.b.token, q.eb.id, key);
+  c.check("B confirms: 201 confirmed", r.status === 201 && r.data.status === "confirmed", `${r.status} ${r.data && r.data.status}`);
+  c.check("deadline cleared once confirmed", r.data.promotion_deadline === null || r.data.promotion_deadline === undefined);
+  const again = await ENR.confirm(q.b.token, q.eb.id, key);
+  c.check("same key again: 200 replay of the same result", again.status === 200 && again.data.id === r.data.id && again.data.status === "confirmed", `${again.status}`);
+  const other = await ENR.confirm(q.b.token, q.eb.id);
+  c.check("new key on a confirmed enrolment: 409 offer_not_available", other.status === 409 && other.type === "offer_not_available", `${other.status} ${other.type}`);
+  const cc = await ENR.get(q.c.token, q.ec.id);
+  c.check("C is still first on the waitlist", cc.data.status === "waitlisted" && cc.data.waitlist_position === 1);
+  const early = await ENR.confirm(q.c.token, q.ec.id);
+  c.check("confirming without an offer: 409 offer_not_available", early.status === 409 && early.type === "offer_not_available", `${early.status} ${early.type}`);
+});
+add("offers", "off-foreign", "Someone else's enrolment looks exactly like an unknown one (404)", async (c) => {
+  const q = await queue();
+  const unknown = await ENR.get(q.c.token, "enr_000000000000");
+  const peek = await ENR.get(q.c.token, q.eb.id);
+  const cancel = await ENR.cancel(q.c.token, q.eb.id);
+  const confirm = await ENR.confirm(q.c.token, q.eb.id);
+  c.check("C reads B's enrolment: 404", peek.status === 404 && peek.type === "not_found", peek.status);
+  c.check("C cancels B's enrolment: 404", cancel.status === 404, cancel.status);
+  c.check("C confirms B's enrolment: 404", confirm.status === 404, confirm.status);
+  c.check("same detail as an unknown id (nothing leaks)", peek.data.detail === unknown.data.detail && cancel.data.detail === unknown.data.detail, unknown.data.detail);
+  const b = await ENR.get(q.b.token, q.eb.id);
+  c.check("B's enrolment is untouched", b.data.status === "waitlisted" && b.data.waitlist_position === 1);
+});
+add("offers", "off-idem", "Idempotent enrol: a retry never enrols twice", async (c) => {
+  const w = await H.workshop(3, 0), w2 = await H.workshop(3, 0);
+  const [a, b] = [await H.newStudent(), await H.newStudent()];
+  const key = "demo-key-" + uid() + uid();
+  const send = (token, wid) => call("POST", `/workshops/${wid}/enrolments`, { token, body: {}, headers: { "Idempotency-Key": key } });
+  const first = await send(a.token, w.id);
+  c.check("first request: 201", first.status === 201, first.status);
+  const retry = await send(a.token, w.id);
+  c.check("same key, same request: 200 with the original body", retry.status === 200 && retry.data.id === first.data.id, retry.status);
+  c.check("replay shows the same seat count (nothing was taken twice)", retry.data.seats_remaining === first.data.seats_remaining, `${retry.data.seats_remaining}`);
+  const reuse = await send(a.token, w2.id);
+  c.check("same key, different workshop: 422 idempotency_key_reuse", reuse.status === 422 && reuse.type === "idempotency_key_reuse", `${reuse.status} ${reuse.type}`);
+  const other = await send(b.token, w.id);
+  c.check("another student can use the same key (keys are per user)", other.status === 201 && other.data.id !== first.data.id, other.status);
+  const d = await H.detail(w.id);
+  c.check("exactly two seats used", d.data.seats_remaining === 1, d.data.seats_remaining);
+});
+add("offers", "off-cancel", "Cancelling twice is harmless, and the instructor may cancel too", async (c) => {
+  const instr = await H.seedLogin("instructor");
+  const w = await H.workshop(2, 0);
+  const [a, b] = [await H.newStudent(), await H.newStudent()];
+  const ea = (await H.enrol(a.token, w.id)).data, eb = (await H.enrol(b.token, w.id)).data;
+  let r = await ENR.cancel(a.token, ea.id);
+  c.check("first cancel: 200 cancelled, seat freed", r.status === 200 && r.data.status === "cancelled" && r.data.seats_remaining === 1, `${r.status} left ${r.data && r.data.seats_remaining}`);
+  r = await ENR.cancel(a.token, ea.id);
+  c.check("second cancel: 200, still cancelled, nothing else changes", r.status === 200 && r.data.status === "cancelled" && r.data.seats_remaining === 1, `${r.status} left ${r.data && r.data.seats_remaining}`);
+  r = await ENR.cancel(instr, eb.id);
+  c.check("the workshop's instructor cancels B's enrolment: 200", r.status === 200 && r.data.status === "cancelled", r.status);
+  const again = await H.enrol(a.token, w.id);
+  c.check("A can enrol again after cancelling", again.status === 201, again.status);
+});
+add("offers", "off-reads", "Students read only their own enrolments", async (c) => {
+  const w = await H.workshop(3, 0);
+  const [a, b] = [await H.newStudent(), await H.newStudent()];
+  const ea = (await H.enrol(a.token, w.id)).data, eb = (await H.enrol(b.token, w.id)).data;
+  const mine = await ENR.mine(a.token);
+  const ids = ((mine.data && mine.data.items) || []).map((e) => e.id);
+  c.check("A's list contains A's enrolment", mine.status === 200 && ids.includes(ea.id), mine.status);
+  c.check("A's list does not contain B's", !ids.includes(eb.id));
+  const one = await ENR.get(a.token, ea.id);
+  c.check("A reads one enrolment: 200 with the documented fields", one.status === 200 && one.data.workshop_id === w.id && "seats_remaining" in one.data && "promotion_deadline" in one.data, one.status);
+  const instr = await H.seedLogin("instructor");
+  const asInstr = await ENR.mine(instr);
+  c.check("an instructor has no enrolments: 403", asInstr.status === 403, asInstr.status);
+  const anon = await call("GET", "/enrolments");
+  c.check("no token: 401", anon.status === 401, anon.status);
+});
+
+// ===== 6. Management and operations =====
+add("ops", "ops-edit", "Only the owning instructor edits a workshop", async (c) => {
+  const instr = await H.seedLogin("instructor"), admin = await H.seedLogin("admin");
+  const s = await H.newStudent();
+  const w = await H.workshop(2, 3);
+  const edit = (token, body) => call("PATCH", "/workshops/" + w.id, { token, body });
+  let r = await edit(instr, { title: "Renamed " + uid(), waitlist_capacity: 1 });
+  c.check("owner edits title and waitlist capacity: 200", r.status === 200 && r.data.waitlist_capacity === 1 && r.data.title.startsWith("Renamed"), r.status);
+  c.check("seats are not editable: 422", (await edit(instr, { seats_total: 9 })).status === 422);
+  c.check("empty body: 422", (await edit(instr, {})).status === 422);
+  c.check("explicit null title: 422", (await edit(instr, { title: null })).status === 422);
+  c.check("a student editing: 403", (await edit(s.token, { title: "x" })).status === 403);
+  c.check("an admin editing: 403", (await edit(admin, { title: "x" })).status === 403);
+  c.check("no token: 401", (await edit(undefined, { title: "x" })).status === 401);
+});
+add("ops", "ops-roster", "The roster is for the owning instructor only", async (c) => {
+  const instr = await H.seedLogin("instructor"), admin = await H.seedLogin("admin");
+  const w = await H.workshop(1, 2);
+  const [a, b] = [await H.newStudent(), await H.newStudent()];
+  await H.enrol(a.token, w.id); await H.enrol(b.token, w.id, true);
+  const r = await call("GET", `/workshops/${w.id}/enrolments`, { token: instr });
+  const items = (r.data && r.data.items) || [];
+  c.check("instructor reads the roster: 200 with 2 entries", r.status === 200 && items.length === 2, `${r.status} ${items.length}`);
+  c.check("confirmed first, then the waitlist in order", items[0] && items[0].status === "confirmed" && items[1] && items[1].status === "waitlisted" && items[1].waitlist_position === 1);
+  c.check("entries name the student", items.every((i) => i.student_name && i.student_id));
+  c.check("a student reading it: 403", (await call("GET", `/workshops/${w.id}/enrolments`, { token: a.token })).status === 403);
+  c.check("an admin reading it: 403", (await call("GET", `/workshops/${w.id}/enrolments`, { token: admin })).status === 403);
+  c.check("unknown workshop: 404", (await call("GET", "/workshops/wsp_0000abcd/enrolments", { token: instr })).status === 404);
+});
+add("ops", "ops-cancel-ws", "Cancelling a workshop cancels every enrolment", async (c) => {
+  const instr = await H.seedLogin("instructor");
+  const w = await H.workshop(1, 2);
+  const [a, b, late] = [await H.newStudent(), await H.newStudent(), await H.newStudent()];
+  const ea = (await H.enrol(a.token, w.id)).data, eb = (await H.enrol(b.token, w.id, true)).data;
+  c.check("a student cancelling the workshop: 403", (await call("DELETE", "/workshops/" + w.id, { token: a.token })).status === 403);
+  let r = await call("DELETE", "/workshops/" + w.id, { token: instr });
+  c.check("owner cancels the workshop: 200 status cancelled", r.status === 200 && r.data.status === "cancelled", `${r.status} ${r.data && r.data.status}`);
+  c.check("the confirmed enrolment is cancelled", (await ENR.get(a.token, ea.id)).data.status === "cancelled");
+  c.check("the waitlisted enrolment is cancelled", (await ENR.get(b.token, eb.id)).data.status === "cancelled");
+  c.check("repeating the cancel: 200, nothing changes", (await call("DELETE", "/workshops/" + w.id, { token: instr })).status === 200);
+  const list = await call("GET", "/workshops?limit=100&sort=newest");
+  c.check("gone from the public list", !list.data.items.some((i) => i.id === w.id));
+  const one = await H.detail(w.id);
+  c.check("still readable by id, marked cancelled", one.status === 200 && one.data.status === "cancelled");
+  const e = await H.enrol(late.token, w.id);
+  c.check("enrolling now: 409 workshop_closed", e.status === 409 && e.type === "workshop_closed", `${e.status} ${e.type}`);
+});
+add("ops", "ops-filter", "List workshops by instructor (added in v1.1)", async (c) => {
+  const instr = await H.seedLogin("instructor");
+  await H.workshop(1, 0);
+  const id = jwtPayload(instr).sub;
+  const r = await call("GET", `/workshops?instructor_id=${id}&limit=5`);
+  c.check("filter returns workshops: 200", r.status === 200 && r.data.items.length >= 1, `${r.status} total ${r.data && r.data.total}`);
+  c.check("every item belongs to that instructor", r.data.items.every((w) => w.instructor_id === id));
+  const none = await call("GET", "/workshops?instructor_id=usr_ffffffff");
+  c.check("unknown instructor: empty page, not an error", none.status === 200 && none.data.items.length === 0 && none.data.total === 0, `${none.status} ${none.data && none.data.total}`);
+  c.check("malformed id: 422", (await call("GET", "/workshops?instructor_id=nope")).status === 422);
+  const plain = await call("GET", "/workshops?limit=5");
+  c.check("without the filter nothing changes (still public, same shape)", plain.status === 200 && "items" in plain.data && "total" in plain.data);
+});
+add("ops", "ops-admin", "The dead-email list is admin only", async (c) => {
+  const admin = await H.seedLogin("admin"), instr = await H.seedLogin("instructor");
+  const s = await H.newStudent();
+  const r = await call("GET", "/admin/outbox/dead", { token: admin });
+  c.check("admin: 200 with an items list", r.status === 200 && Array.isArray(r.data.items), r.status);
+  c.check("instructor: 403", (await call("GET", "/admin/outbox/dead", { token: instr })).status === 403);
+  c.check("student: 403", (await call("GET", "/admin/outbox/dead", { token: s.token })).status === 403);
+  c.check("no token: 401", (await call("GET", "/admin/outbox/dead")).status === 401);
+});
+add("ops", "ops-input", "Hostile input gets a clean 4xx, never a 500", async (c) => {
+  const token = await H.seedLogin("instructor");
+  const ok = { title: "T", starts_at: future(), seats_total: 5, waitlist_capacity: 2 };
+  const post = (patch) => call("POST", "/workshops", { token, body: { ...ok, ...patch } });
+  const big = await call("POST", "/workshops", { token, rawBody: JSON.stringify({ ...ok, title: "x".repeat(70000) }) });
+  c.check("70 KB body: 413 payload_too_large", big.status === 413 && big.type === "payload_too_large" && isProblem(big), `${big.status} ${big.type}`);
+  c.check("NUL character in a title: 422", (await post({ title: "a\u0000b" })).status === 422);
+  c.check('seats given as the string "5": 422', (await post({ seats_total: "5" })).status === 422);
+  c.check("seats given as true: 422", (await post({ seats_total: true })).status === 422);
+  c.check("start time years away: 422", (await post({ starts_at: "2099-01-01T10:00:00Z" })).status === 422);
+  const off = await call("GET", "/workshops?offset=99999999999999999999");
+  c.check("huge offset: 422", off.status === 422, off.status);
+  const bad = await call("POST", "/workshops", { token, body: { ...ok, title: "p4ssw0rd-canary" , seats_total: 0 } });
+  c.check("the error does not echo what was sent", !bad.text.includes("p4ssw0rd-canary"));
+});
+add("ops", "ops-ratelimit", "Rate limiting: too many enrol attempts get 429", async (c) => {
+  const s = await H.newStudent();
+  const rs = [];
+  for (let i = 0; i < 33; i++) rs.push(await H.enrol(s.token, "wsp_0000abcd"));
+  const limited = rs.filter((r) => r.status === 429);
+  c.note(fmt(tally(rs)));
+  c.check("the first requests are answered normally (404 unknown workshop)", rs.slice(0, 30).every((r) => r.status === 404), rs.slice(0, 30).filter((r) => r.status !== 404).length + " other");
+  c.check("after 30 in a minute: 429 rate_limited", limited.length >= 1 && limited[0].type === "rate_limited" && isProblem(limited[0]), limited.length);
+  c.check("Retry-After tells the client when to retry", limited.length > 0 && Number(limited[0].headers.get("retry-after")) > 0, limited[0] && limited[0].headers.get("retry-after"));
+});
+add("ops", "ops-health", "Health probes are outside the contract", async (c) => {
+  const live = await fetch("/healthz"), ready = await fetch("/readyz");
+  const lj = await live.json(), rj = await ready.json();
+  c.check("/healthz: 200 ok", live.status === 200 && lj.status === "ok", live.status);
+  c.check("/readyz: 200 ready (database and migrations checked)", ready.status === 200 && rj.status === "ready", JSON.stringify(rj));
+  const spec = (await call("GET", "/openapi.json")).data;
+  c.check("neither probe is part of the API contract", !Object.keys(spec.paths).some((p) => p.includes("healthz") || p.includes("readyz")));
+});
+
 // ---------- runner / UI ----------
 const GROUPS = [
   ["contract", "1. Published contract"], ["domain", "2. Domain and data layers"],
   ["concurrency", "3. Contended resource under concurrency"], ["auth", "4. Authentication"],
+  ["offers", "5. Waitlist, offers and retries"], ["ops", "6. Management and operations"],
 ];
 const ICON = { pending: "o", running: "...", pass: "PASS", fail: "FAIL", skip: "SKIP" };
 const results = {};
@@ -613,12 +847,15 @@ function showWho() {
 }
 async function login(email, password) {
   const r = await H.patient("POST", "/auth/token", { body: { email, password } });
-  if (r.status === 200) { me.token = r.data.access_token; me.email = email; showWho(); loadList(); }
+  if (r.status === 200) { me.token = r.data.access_token; me.email = email; showWho(); loadList(); loadMine(); }
   else alert(`Login failed: ${r.status} ${r.type || ""}`);
 }
+let instrFilter = "";
 async function loadList() {
   logging = false; // refreshing the table should not bury the calls you made on purpose
-  const r = await call("GET", "/workshops?limit=50&sort=newest");
+  const q = instrFilter ? "&instructor_id=" + encodeURIComponent(instrFilter) : "";
+  const r = await call("GET", "/workshops?limit=50&sort=newest" + q);
+  $("#filterNote").textContent = r.status === 422 ? "That is not a valid instructor id (usr_ and hex digits)." : instrFilter ? `showing ${(r.data && r.data.total) || 0} workshop(s) of ${instrFilter}` : "";
   logging = true;
   const rows = (r.data && r.data.items) || [];
   $("#wlist").innerHTML = rows.length ? rows.map((w) => `
@@ -631,8 +868,24 @@ async function loadList() {
           <button class="act small alt" data-wait="${w.id}">Enrol or waitlist</button></td></tr>`).join("")
     : `<tr><td colspan="6" class="mute">No workshops yet. Log in as the instructor and create one.</td></tr>`;
 }
+async function loadMine() {
+  if (!me.token) return;
+  logging = false;
+  const r = await call("GET", "/enrolments", { token: me.token });
+  logging = true;
+  const rows = (r.data && r.data.items) || [];
+  $("#mine").innerHTML = r.status === 403 ? `<tr><td colspan="5" class="mute">Only students have enrolments (403 for this role).</td></tr>`
+    : rows.length ? rows.slice().reverse().map((e) => `
+    <tr><td>${esc(e.id)}<div class="mute">${esc(e.workshop_id)}</div></td>
+      <td><span class="pill ${e.status === "confirmed" ? "ok" : e.status === "cancelled" || e.status === "expired" ? "bad" : ""}">${esc(e.status)}</span></td>
+      <td>${e.waitlist_position == null ? "" : e.waitlist_position}</td>
+      <td>${e.promotion_deadline ? esc(new Date(e.promotion_deadline).toLocaleString()) : ""}</td>
+      <td>${["confirmed", "waitlisted", "offered"].includes(e.status) ? `<button class="act small alt" data-cancel="${e.id}">Cancel</button>` : ""}
+          ${e.status === "offered" ? `<button class="act small" data-confirm="${e.id}">Confirm</button>` : ""}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="mute">No enrolments yet. Enrol in a workshop above.</td></tr>`;
+}
 async function loadEvidence() {
-  for (const [id, f] of [["#evP", "concurrency_protected.txt"], ["#evU", "concurrency_unprotected.txt"]]) {
+  for (const [id, f] of [["#evP", "concurrency_protected.txt"], ["#evU", "concurrency_unprotected.txt"], ["#evD", "contract_diff.txt"]]) {
     try { const r = await fetch("/demo/evidence/" + f); $(id).textContent = r.ok ? await r.text() : "Not found. Run make concurrency."; }
     catch { $(id).textContent = "Could not load."; }
   }
@@ -653,12 +906,18 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.quick) { const pw = H.seedPw(); if (!pw) return alert("Enter the seed password at the top right."); return login(`${t.dataset.quick}@gathr.example.com`, pw); }
   if (t.id === "doLogin") return login($("#liEmail").value.trim(), $("#liPw").value);
   if (t.id === "doSignup") { const r = await H.patient("POST", "/auth/signup", { body: { name: $("#suName").value, email: $("#suEmail").value.trim(), password: $("#suPw").value } }); if (r.status === 201) return login($("#suEmail").value.trim(), $("#suPw").value); return; }
-  if (t.id === "logout") { me.token = null; me.email = null; return showWho(); }
+  if (t.id === "logout") { me.token = null; me.email = null; $("#mine").innerHTML = `<tr><td colspan="5" class="mute">Log in as a student.</td></tr>`; return showWho(); }
   if (t.id === "breakToken") { if (me.token) { me.token = me.token.slice(0, -3) + "xyz"; } return; }
   if (t.id === "doCreate") { await call("POST", "/workshops", { token: me.token, body: { title: $("#wTitle").value, starts_at: new Date($("#wStart").value).toISOString(), seats_total: +$("#wSeats").value, waitlist_capacity: +$("#wWait").value } }); return loadList(); }
   if (t.id === "refresh") return loadList();
+  if (t.id === "refreshMine") return loadMine();
+  if (t.id === "doFilter") { instrFilter = $("#fInstr").value.trim(); return loadList(); }
+  if (t.id === "filterMine") { const p = me.token && jwtPayload(me.token); if (!p) return alert("Log in as the instructor first."); instrFilter = p.sub; $("#fInstr").value = p.sub; return loadList(); }
+  if (t.id === "filterAll") { instrFilter = ""; $("#fInstr").value = ""; return loadList(); }
+  if (t.dataset.cancel) { await ENR.cancel(me.token, t.dataset.cancel); loadList(); return loadMine(); }
+  if (t.dataset.confirm) { await ENR.confirm(me.token, t.dataset.confirm); loadList(); return loadMine(); }
   if (t.id === "clearLog") { $("#log").textContent = ""; return; }
-  if (t.dataset.enrol || t.dataset.wait) { const id = t.dataset.enrol || t.dataset.wait; await H.enrol(me.token, id, !!t.dataset.wait); return loadList(); }
+  if (t.dataset.enrol || t.dataset.wait) { const id = t.dataset.enrol || t.dataset.wait; await H.enrol(me.token, id, !!t.dataset.wait); loadMine(); return loadList(); }
 });
 $("#seedpw").value = localStorage.getItem("gathr_seed_pw") || "";
 $("#seedpw").addEventListener("input", (e) => { localStorage.setItem("gathr_seed_pw", e.target.value); H.cache = {}; });
