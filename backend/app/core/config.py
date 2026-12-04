@@ -24,7 +24,9 @@ class Settings(BaseSettings):
     jwt_algorithm: Literal["HS256"] = "HS256"
     access_token_ttl_seconds: int = Field(default=900, ge=60)
 
-    offer_window_hours: int = Field(default=24, ge=1)
+    # Default seat-offer window for a new workshop. The instructor may pick another value when
+    # creating it (1 to 24 hours); after that it is fixed.
+    offer_window_hours: int = Field(default=12, ge=1, le=24)
     offer_floor_minutes: int = Field(default=120, ge=0)
     idempotency_ttl_hours: int = Field(default=24, ge=1)
     sweep_interval_seconds: int = Field(default=30, ge=1)

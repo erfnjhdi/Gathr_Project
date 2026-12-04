@@ -308,6 +308,7 @@
           "workshops"
         ],
         "summary": "Create a workshop (instructor only)",
+        "description": "Needs an active subscription (403 otherwise). offer_window_hours sets how long a promoted student has to confirm a seat. It is chosen here and cannot be edited later.",
         "operationId": "create_workshop_workshops_post",
         "security": [
           {
@@ -488,7 +489,7 @@
           "workshops"
         ],
         "summary": "Update a workshop (owning instructor only)",
-        "description": "Title and waitlist capacity only. Lowering the capacity below the current waitlist never removes anyone; it only blocks new joins. 409 workshop_closed if cancelled.",
+        "description": "Title and waitlist capacity only. Lowering the capacity below the current waitlist never removes anyone; it only blocks new joins. The offer window is fixed at creation, so sending offer_window_hours is a 422. Needs an active subscription (403 otherwise). 409 workshop_closed if cancelled.",
         "operationId": "update_workshop_workshops__workshop_id__patch",
         "security": [
           {
@@ -1440,6 +1441,205 @@
         }
       }
     },
+    "/subscription": {
+      "get": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "My subscription (instructor only)",
+        "description": "Instructors need an active subscription to create and edit workshops. Cancelling workshops, reading rosters and everything students do never depend on it.",
+        "operationId": "my_subscription_subscription_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed to perform this action.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited. Wait the number of seconds in Retry-After.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error. Never includes a stack trace.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/admin/instructors/{instructor_id}/subscription": {
+      "put": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "Record an instructor's subscription (admin only)",
+        "description": "Sets the time until which the instructor may create and edit workshops. Repeating the same call changes nothing, and a time in the past ends the subscription. Billing is only recorded here: no payment is processed. 404 if the id is not an instructor.",
+        "operationId": "set_subscription_admin_instructors__instructor_id__subscription_put",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "instructor_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^usr_[0-9a-f]{4,32}$",
+              "examples": [
+                "usr_91ac"
+              ],
+              "title": "Instructor Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubscriptionUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (for example, invalid JSON).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but not allowed to perform this action.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown id, or an id the caller may not see (foreign ids are reported as 404, never 403).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Well-formed JSON that fails validation.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited. Wait the number of seconds in Retry-After.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error. Never includes a stack trace.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/outbox/dead": {
       "get": {
         "tags": [
@@ -1875,6 +2075,59 @@
         ],
         "title": "SignupRequest"
       },
+      "SubscriptionOut": {
+        "properties": {
+          "instructor_id": {
+            "type": "string",
+            "pattern": "^usr_[0-9a-f]{4,32}$",
+            "title": "Instructor Id",
+            "examples": [
+              "usr_91ac"
+            ]
+          },
+          "active_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Until",
+            "description": "Null when no subscription was ever recorded."
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active",
+            "description": "True while active_until is in the future."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "instructor_id",
+          "active"
+        ],
+        "title": "SubscriptionOut"
+      },
+      "SubscriptionUpdate": {
+        "properties": {
+          "active_until": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Active Until",
+            "description": "The instructor may create and edit workshops until this time. Needs a timezone. A time in the past ends the subscription. Stored in UTC and limited to the years 2000 to 2100: an earlier or later value is stored as the nearest limit."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "active_until"
+        ],
+        "title": "SubscriptionUpdate"
+      },
       "TokenRequest": {
         "properties": {
           "email": {
@@ -1991,6 +2244,13 @@
             "title": "Waitlist Capacity",
             "description": "0 disables the waitlist. Range 0 to 20.",
             "default": 10
+          },
+          "offer_window_hours": {
+            "type": "integer",
+            "maximum": 24.0,
+            "minimum": 1.0,
+            "title": "Offer Window Hours",
+            "description": "Added in v1.2. Hours a promoted student has to confirm a seat offer. Chosen here and fixed afterwards (it cannot be edited). Omit it for the service default. Range 1 to 24."
           }
         },
         "additionalProperties": false,
@@ -2082,6 +2342,14 @@
             "title": "Waitlist Remaining",
             "description": "waitlist_capacity minus current waitlisted."
           },
+          "offer_window_hours": {
+            "type": "integer",
+            "title": "Offer Window Hours",
+            "description": "Added in v1.2. Hours a promoted student has to confirm a seat offer. Fixed when the workshop is created.",
+            "examples": [
+              12
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -2100,6 +2368,7 @@
           "seats_remaining",
           "waitlist_capacity",
           "waitlist_remaining",
+          "offer_window_hours",
           "created_at"
         ],
         "title": "WorkshopOut"
@@ -2139,7 +2408,7 @@
         "type": "object",
         "minProperties": 1,
         "title": "WorkshopUpdate",
-        "description": "Partial update. Lowering waitlist_capacity below the current count never evicts anyone."
+        "description": "Partial update. Lowering waitlist_capacity below the current count never evicts anyone.\n\noffer_window_hours is deliberately absent: it is fixed when the workshop is created."
       }
     },
     "securitySchemes": {
@@ -2162,6 +2431,10 @@
     {
       "name": "enrolments",
       "description": "A student's own enrolments, confirmation, cancellation."
+    },
+    {
+      "name": "billing",
+      "description": "Instructor subscriptions. Recorded by an admin, no payment is processed."
     },
     {
       "name": "admin",

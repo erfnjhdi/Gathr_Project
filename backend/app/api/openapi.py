@@ -9,6 +9,10 @@ TAGS = [
         "name": "enrolments",
         "description": "A student's own enrolments, confirmation, cancellation.",
     },
+    {
+        "name": "billing",
+        "description": "Instructor subscriptions. Recorded by an admin, no payment is processed.",
+    },
     {"name": "admin", "description": "Operational endpoints (admin only)."},
 ]
 

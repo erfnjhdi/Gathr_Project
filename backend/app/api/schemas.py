@@ -12,6 +12,7 @@ from pydantic import (
 )
 
 from app.domain.enums import EnrolmentStatus, Role, WorkshopStatus
+from app.domain.rules import MAX_OFFER_WINDOW_HOURS, MIN_OFFER_WINDOW_HOURS
 
 # Id formats: prefix + lowercase hex. Examples in the docs use short ids.
 WORKSHOP_ID_PATTERN = r"^wsp_[0-9a-f]{4,32}$"
@@ -93,10 +94,22 @@ class WorkshopCreate(Schema):
     waitlist_capacity: JsonInt = Field(
         default=10, ge=0, le=20, description="0 disables the waitlist. Range 0 to 20."
     )
+    # Omit to use the service default. Not nullable: null is a 422.
+    offer_window_hours: JsonInt = Field(  # type: ignore[assignment]
+        default=None,
+        ge=MIN_OFFER_WINDOW_HOURS,
+        le=MAX_OFFER_WINDOW_HOURS,
+        description="Added in v1.2. Hours a promoted student has to confirm a seat offer. "
+        "Chosen here and fixed afterwards (it cannot be edited). Omit it for the service "
+        "default. Range 1 to 24.",
+    )
 
 
 class WorkshopUpdate(Schema):
-    """Partial update. Lowering waitlist_capacity below the current count never evicts anyone."""
+    """Partial update. Lowering waitlist_capacity below the current count never evicts anyone.
+
+    offer_window_hours is deliberately absent: it is fixed when the workshop is created.
+    """
 
     model_config = ConfigDict(json_schema_extra={"minProperties": 1})
 
@@ -121,6 +134,11 @@ class WorkshopOut(Schema):
     seats_remaining: int = Field(description="seats_total minus confirmed minus offered.")
     waitlist_capacity: int
     waitlist_remaining: int = Field(description="waitlist_capacity minus current waitlisted.")
+    offer_window_hours: int = Field(
+        description="Added in v1.2. Hours a promoted student has to confirm a seat offer. "
+        "Fixed when the workshop is created.",
+        examples=[12],
+    )
     created_at: datetime
 
 
@@ -176,6 +194,25 @@ class RosterEntry(Schema):
 class Roster(Schema):
     workshop_id: str = Field(pattern=WORKSHOP_ID_PATTERN)
     items: list[RosterEntry]
+
+
+# ---- billing ----
+
+
+class SubscriptionUpdate(Schema):
+    active_until: datetime = Field(
+        description="The instructor may create and edit workshops until this time. Needs a "
+        "timezone. A time in the past ends the subscription. Stored in UTC and limited to the "
+        "years 2000 to 2100: an earlier or later value is stored as the nearest limit."
+    )
+
+
+class SubscriptionOut(Schema):
+    instructor_id: str = Field(pattern=USER_ID_PATTERN, examples=["usr_91ac"])
+    active_until: datetime | None = Field(
+        default=None, description="Null when no subscription was ever recorded."
+    )
+    active: bool = Field(description="True while active_until is in the future.")
 
 
 # ---- admin ----

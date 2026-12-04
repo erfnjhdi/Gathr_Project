@@ -6,9 +6,11 @@ from app.api.schemas import (
     EnrolmentOut,
     Roster,
     RosterEntry,
+    SubscriptionOut,
     WorkshopOut,
 )
 from app.data.models import Outbox
+from app.services.billing import SubscriptionView
 from app.services.enrolments import EnrolmentView
 from app.services.workshops import RosterView, WorkshopView
 
@@ -58,7 +60,14 @@ def to_workshop_out(view: WorkshopView) -> WorkshopOut:
         seats_remaining=view.seats_remaining,
         waitlist_capacity=w.waitlist_capacity,
         waitlist_remaining=view.waitlist_remaining,
+        offer_window_hours=w.offer_window_hours,
         created_at=w.created_at,
+    )
+
+
+def to_subscription_out(view: SubscriptionView) -> SubscriptionOut:
+    return SubscriptionOut(
+        instructor_id=view.instructor_id, active_until=view.active_until, active=view.active
     )
 
 

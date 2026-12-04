@@ -5,11 +5,11 @@ Schemathesis v4.30.1
 
 
  ✅  Loaded specification from                                                  
- /Users/erfanjahedi/SOEN387_Project/Gathr/openapi.json (in 0.31s)               
+ /Users/erfanjahedi/SOEN387_Project/Gathr/openapi.json (in 0.22s)               
 
-     Base URL:         http://127.0.0.1:61958/api                               
+     Base URL:         http://127.0.0.1:53967/api                               
      Specification:    Open API 3.1.0                                           
-     Operations:       14 selected / 14 total                                   
+     Operations:       16 selected / 16 total                                   
      Configuration:    /Users/erfanjahedi/SOEN387_Project/Gathr/backend/sch     
                        emathesis.toml                                           
 
@@ -24,33 +24,35 @@ Schemathesis v4.30.1
  failed","status":422,"detail":"body.email: value ; continuing without          
  authentication                                                                 
 
- ✅  Examples (in 0.19s)                                                        
+ ✅  Examples (in 0.14s)                                                        
                                                                                 
-     ✅  9 passed  ⏭   5 skipped                                                
+     ✅ 10 passed  ⏭   6 skipped                                                
 
- ✅  Coverage (in 2.38s)                                                        
+ ✅  Coverage (in 1.72s)                                                        
                                                                                 
-     ✅ 14 passed                                                               
+     ✅ 16 passed                                                               
 
- ✅  Fuzzing (in 9.88s)                                                         
+ ✅  Fuzzing (in 7.45s)                                                         
                                                                                 
-     ✅ 14 passed                                                               
+     ✅ 16 passed                                                               
 
 =================================== WARNINGS ===================================
 
-Authentication failed: 10 operations returned authentication errors
+Authentication failed: 12 operations returned authentication errors
 
-401 Unauthorized (10 operations):
+401 Unauthorized (12 operations):
   - DELETE /enrolments/{enrolment_id}
   - DELETE /workshops/{workshop_id}
   - GET /admin/outbox/dead
   - GET /enrolments
   - GET /enrolments/{enrolment_id}
+  - GET /subscription
   - GET /workshops/{workshop_id}/enrolments
   - PATCH /workshops/{workshop_id}
   - POST /enrolments/{enrolment_id}/confirmation
   - POST /workshops
   - POST /workshops/{workshop_id}/enrolments
+  - PUT /admin/instructors/{instructor_id}/subscription
 
 💡 POST /auth/signup and POST /auth/token look like a sign-up and login flow. Register an account, then add to schemathesis.toml:
 
@@ -65,11 +67,17 @@ Missing test data: 1 operation repeatedly returned 404 Not Found, preventing tes
 
 💡 Add a link from POST /workshops, or supply the identifiers it returns in your config file
 
+Schema validation mismatch: 1 operation mostly rejected generated data due to validation errors, indicating schema constraints don't match API validation
+
+  - POST /auth/signup
+
+💡 Check your schema constraints - API validation may be stricter than documented
+
 =================================== SUMMARY ====================================
 
 API Operations:
-  Selected: 14/14
-  Tested: 14
+  Selected: 16/16
+  Tested: 16
 
 Test Phases:
   ✅ Examples
@@ -78,15 +86,16 @@ Test Phases:
   ⏭  Stateful (disabled)
 
 Warnings:
-  ⚠️ Missing authentication: 10 operations returned only 401/403 responses
+  ⚠️ Missing authentication: 12 operations returned only 401/403 responses
   ⚠️ Missing valid test data: 1 operation repeatedly returned 404 responses
+  ⚠️ Schema validation mismatch: 1 operation mostly rejected generated data
 
 Test cases:
-  973 generated, 973 passed
+  1108 generated, 1108 passed
 
 Seed: 387
 
-============================= 2 warnings in 12.68s =============================
+============================= 3 warnings in 9.46s ==============================
 
 === schemathesis as student ===
 Schemathesis v4.30.1
@@ -94,11 +103,11 @@ Schemathesis v4.30.1
 
 
  ✅  Loaded specification from                                                  
- /Users/erfanjahedi/SOEN387_Project/Gathr/openapi.json (in 0.25s)               
+ /Users/erfanjahedi/SOEN387_Project/Gathr/openapi.json (in 0.17s)               
 
-     Base URL:         http://127.0.0.1:61958/api                               
+     Base URL:         http://127.0.0.1:53967/api                               
      Specification:    Open API 3.1.0                                           
-     Operations:       14 selected / 14 total                                   
+     Operations:       16 selected / 16 total                                   
      Configuration:    /Users/erfanjahedi/SOEN387_Project/Gathr/backend/sch     
                        emathesis.toml                                           
 
@@ -108,27 +117,29 @@ Schemathesis v4.30.1
      Supports NULL byte in headers:                            ✘                
      Accepts backslash and control characters in URL paths:    ✓                
 
- ✅  Examples (in 0.23s)                                                        
+ ✅  Examples (in 0.16s)                                                        
                                                                                 
-     ✅  9 passed  ⏭   5 skipped                                                
+     ✅ 10 passed  ⏭   6 skipped                                                
 
- ✅  Coverage (in 2.65s)                                                        
+ ✅  Coverage (in 2.06s)                                                        
                                                                                 
-     ✅ 14 passed                                                               
+     ✅ 16 passed                                                               
 
- ✅  Fuzzing (in 10.40s)                                                        
+ ✅  Fuzzing (in 7.73s)                                                         
                                                                                 
-     ✅ 14 passed                                                               
+     ✅ 16 passed                                                               
 
 =================================== WARNINGS ===================================
 
-Authentication failed: 4 operations returned authentication errors
+Authentication failed: 6 operations returned authentication errors
 
-403 Forbidden (4 operations):
+403 Forbidden (6 operations):
   - DELETE /workshops/{workshop_id}
   - GET /admin/outbox/dead
+  - GET /subscription
   - GET /workshops/{workshop_id}/enrolments
   - PATCH /workshops/{workshop_id}
+  - PUT /admin/instructors/{instructor_id}/subscription
 
 💡 Ensure valid authentication credentials are set via --auth or -H
 
@@ -156,8 +167,8 @@ Schema validation mismatch: 1 operation mostly rejected generated data due to va
 =================================== SUMMARY ====================================
 
 API Operations:
-  Selected: 14/14
-  Tested: 14
+  Selected: 16/16
+  Tested: 16
 
 Test Phases:
   ✅ Examples
@@ -166,16 +177,16 @@ Test Phases:
   ⏭  Stateful (disabled)
 
 Warnings:
-  ⚠️ Missing authentication: 4 operations returned only 401/403 responses
+  ⚠️ Missing authentication: 6 operations returned only 401/403 responses
   ⚠️ Missing valid test data: 5 operations repeatedly returned 404 responses
   ⚠️ Schema validation mismatch: 1 operation mostly rejected generated data
 
 Test cases:
-  905 generated, 905 passed, 8 skipped
+  1000 generated, 1000 passed, 8 skipped
 
 Seed: 387
 
-============================= 3 warnings in 13.33s =============================
+============================= 3 warnings in 9.99s ==============================
 
 === schemathesis as instructor ===
 Schemathesis v4.30.1
@@ -183,11 +194,11 @@ Schemathesis v4.30.1
 
 
  ✅  Loaded specification from                                                  
- /Users/erfanjahedi/SOEN387_Project/Gathr/openapi.json (in 0.26s)               
+ /Users/erfanjahedi/SOEN387_Project/Gathr/openapi.json (in 0.17s)               
 
-     Base URL:         http://127.0.0.1:61958/api                               
+     Base URL:         http://127.0.0.1:53967/api                               
      Specification:    Open API 3.1.0                                           
-     Operations:       14 selected / 14 total                                   
+     Operations:       16 selected / 16 total                                   
      Configuration:    /Users/erfanjahedi/SOEN387_Project/Gathr/backend/sch     
                        emathesis.toml                                           
 
@@ -197,28 +208,29 @@ Schemathesis v4.30.1
      Supports NULL byte in headers:                            ✘                
      Accepts backslash and control characters in URL paths:    ✓                
 
- ✅  Examples (in 0.22s)                                                        
+ ✅  Examples (in 0.16s)                                                        
                                                                                 
-     ✅  9 passed  ⏭   5 skipped                                                
+     ✅ 10 passed  ⏭   6 skipped                                                
 
- ✅  Coverage (in 2.64s)                                                        
+ ✅  Coverage (in 1.90s)                                                        
                                                                                 
-     ✅ 14 passed                                                               
+     ✅ 16 passed                                                               
 
- ✅  Fuzzing (in 11.06s)                                                        
+ ✅  Fuzzing (in 7.70s)                                                         
                                                                                 
-     ✅ 14 passed                                                               
+     ✅ 16 passed                                                               
 
 =================================== WARNINGS ===================================
 
-Authentication failed: 5 operations returned authentication errors
+Authentication failed: 6 operations returned authentication errors
 
-403 Forbidden (5 operations):
+403 Forbidden (6 operations):
   - GET /admin/outbox/dead
   - GET /enrolments
   - GET /enrolments/{enrolment_id}
   - POST /enrolments/{enrolment_id}/confirmation
   - POST /workshops/{workshop_id}/enrolments
+  - PUT /admin/instructors/{instructor_id}/subscription
 
 💡 Ensure valid authentication credentials are set via --auth or -H
 
@@ -247,8 +259,8 @@ Schema validation mismatch: 2 operations mostly rejected generated data due to v
 =================================== SUMMARY ====================================
 
 API Operations:
-  Selected: 14/14
-  Tested: 14
+  Selected: 16/16
+  Tested: 16
 
 Test Phases:
   ✅ Examples
@@ -257,16 +269,16 @@ Test Phases:
   ⏭  Stateful (disabled)
 
 Warnings:
-  ⚠️ Missing authentication: 5 operations returned only 401/403 responses
+  ⚠️ Missing authentication: 6 operations returned only 401/403 responses
   ⚠️ Missing valid test data: 5 operations repeatedly returned 404 responses
   ⚠️ Schema validation mismatch: 2 operations mostly rejected generated data
 
 Test cases:
-  919 generated, 919 passed, 8 skipped
+  1014 generated, 1014 passed, 10 skipped
 
 Seed: 387
 
-============================= 3 warnings in 13.98s =============================
+============================= 3 warnings in 9.81s ==============================
 
 === schemathesis as admin ===
 Schemathesis v4.30.1
@@ -274,11 +286,11 @@ Schemathesis v4.30.1
 
 
  ✅  Loaded specification from                                                  
- /Users/erfanjahedi/SOEN387_Project/Gathr/openapi.json (in 0.25s)               
+ /Users/erfanjahedi/SOEN387_Project/Gathr/openapi.json (in 0.17s)               
 
-     Base URL:         http://127.0.0.1:61958/api                               
+     Base URL:         http://127.0.0.1:53967/api                               
      Specification:    Open API 3.1.0                                           
-     Operations:       14 selected / 14 total                                   
+     Operations:       16 selected / 16 total                                   
      Configuration:    /Users/erfanjahedi/SOEN387_Project/Gathr/backend/sch     
                        emathesis.toml                                           
 
@@ -288,17 +300,17 @@ Schemathesis v4.30.1
      Supports NULL byte in headers:                            ✘                
      Accepts backslash and control characters in URL paths:    ✓                
 
- ✅  Examples (in 0.19s)                                                        
+ ✅  Examples (in 0.30s)                                                        
                                                                                 
-     ✅  9 passed  ⏭   5 skipped                                                
+     ✅ 10 passed  ⏭   6 skipped                                                
 
- ✅  Coverage (in 2.39s)                                                        
+ ✅  Coverage (in 1.76s)                                                        
                                                                                 
-     ✅ 14 passed                                                               
+     ✅ 16 passed                                                               
 
- ✅  Fuzzing (in 8.61s)                                                         
+ ✅  Fuzzing (in 7.02s)                                                         
                                                                                 
-     ✅ 14 passed                                                               
+     ✅ 16 passed                                                               
 
 =================================== WARNINGS ===================================
 
@@ -307,8 +319,8 @@ Authentication failed: 8 operations returned authentication errors
 403 Forbidden (8 operations):
   - DELETE /enrolments/{enrolment_id}
   - DELETE /workshops/{workshop_id}
-  - GET /enrolments
   - GET /enrolments/{enrolment_id}
+  - GET /subscription
   - GET /workshops/{workshop_id}/enrolments
   - PATCH /workshops/{workshop_id}
   - POST /enrolments/{enrolment_id}/confirmation
@@ -316,11 +328,17 @@ Authentication failed: 8 operations returned authentication errors
 
 💡 Ensure valid authentication credentials are set via --auth or -H
 
-Missing test data: 1 operation repeatedly returned 404 Not Found, preventing tests from reaching your API's core logic
+Missing test data: 2 operations repeatedly returned 404 Not Found, preventing tests from reaching your API's core logic
 
+No links point to this operation - POST /workshops appears to supply the data it needs:
   - GET /workshops/{workshop_id}
 
 💡 Add a link from POST /workshops, or supply the identifiers it returns in your config file
+
+No links point to this operation - nothing in the schema appears to supply the data it needs:
+  - PUT /admin/instructors/{instructor_id}/subscription
+
+💡 Schemathesis found no operation that creates this data - create it outside the test run and supply the identifiers in your config file
 
 Schema validation mismatch: 1 operation mostly rejected generated data due to validation errors, indicating schema constraints don't match API validation
 
@@ -331,8 +349,8 @@ Schema validation mismatch: 1 operation mostly rejected generated data due to va
 =================================== SUMMARY ====================================
 
 API Operations:
-  Selected: 14/14
-  Tested: 14
+  Selected: 16/16
+  Tested: 16
 
 Test Phases:
   ✅ Examples
@@ -342,14 +360,14 @@ Test Phases:
 
 Warnings:
   ⚠️ Missing authentication: 8 operations returned only 401/403 responses
-  ⚠️ Missing valid test data: 1 operation repeatedly returned 404 responses
+  ⚠️ Missing valid test data: 2 operations repeatedly returned 404 responses
   ⚠️ Schema validation mismatch: 1 operation mostly rejected generated data
 
 Test cases:
-  936 generated, 936 passed, 2 skipped
+  1032 generated, 1032 passed, 2 skipped
 
 Seed: 387
 
-============================= 3 warnings in 11.23s =============================
+============================= 3 warnings in 9.11s ==============================
 
 Summary: anonymous=pass, student=pass, instructor=pass, admin=pass

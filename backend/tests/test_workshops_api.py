@@ -10,7 +10,7 @@ from app.data.models import User
 from app.domain import ids
 from app.domain.actor import Actor
 from app.domain.enums import Role
-from tests.helpers import make_enrolment, make_user, make_workshop
+from tests.helpers import PAID_UNTIL, make_enrolment, make_user, make_workshop
 
 PASSWORD = "correct-horse-battery"
 
@@ -30,6 +30,7 @@ def make_account(session, role: Role) -> User:
         name=role.value.title(),
         password_hash=hash_password(PASSWORD),
         role=role.value,
+        subscription_active_until=PAID_UNTIL if role == Role.instructor else None,
     )
     session.add(user)
     session.commit()

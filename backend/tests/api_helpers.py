@@ -1,5 +1,7 @@
 """Shared helpers for API tests: accounts, auth headers, and common request shortcuts."""
 
+from datetime import datetime, timezone
+
 from app.api.errors import Problem
 from app.core.security import create_access_token, hash_password
 from app.data.models import User
@@ -7,6 +9,7 @@ from app.domain import ids
 from app.domain.actor import Actor
 from app.domain.enums import Role
 
+PAID_UNTIL = datetime(2099, 1, 1, tzinfo=timezone.utc)  # test instructors are always subscribed
 KEY = {"Idempotency-Key": "8c1f2e40-5b9a-4d2c-91ab-7e0d3f6a1b22"}
 
 
@@ -17,6 +20,7 @@ def make_account(session, role: Role) -> User:
         name=role.value.title(),
         password_hash=hash_password("correct-horse-battery"),
         role=role.value,
+        subscription_active_until=PAID_UNTIL if role == Role.instructor else None,
     )
     session.add(user)
     session.commit()

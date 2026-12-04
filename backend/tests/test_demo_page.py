@@ -19,8 +19,12 @@ def test_demo_page_is_served_with_its_scenarios():
             "ops-cancel-ws",
             "ops-filter",
             "ops-ratelimit",
+            "off-window",
+            "ops-subscription",
         ):
             assert scenario in r.text
+        for control in ("wOffer", "mySub", "doSub"):  # offer window and subscription controls
+            assert control in r.text
 
 
 def test_root_redirects_to_the_demo():

@@ -48,7 +48,7 @@ def test_an_expired_offer_goes_to_the_next_waiting_student(session):
     session.expire_all()
     offer = session.get(Enrolment, w1.id)
     assert offer.promoted_at == NOW
-    assert offer.promotion_deadline == NOW + timedelta(hours=24)
+    assert offer.promotion_deadline == NOW + timedelta(hours=12)  # the workshop default
     assert kinds(session) == ["offer_expired", "promotion_offer"]
 
 
@@ -111,9 +111,11 @@ def test_too_close_to_the_start_the_seat_stays_free_and_the_instructor_is_told(s
     assert kinds(session) == ["offer_expired", "seat_unfilled"]
 
 
-def test_the_offer_window_is_configurable(session):
+def test_the_offer_window_is_the_workshops_own(session):
     workshop, late, w1, w2 = overdue_world(session)
-    policy = OfferPolicy(window=timedelta(hours=6), floor=timedelta(minutes=30))
+    workshop.offer_window_hours = 6  # chosen when the workshop was created
+    session.commit()
+    policy = OfferPolicy(floor=timedelta(minutes=30))
     PromotionService(session, policy=policy, clock=clock_at(NOW)).sweep_expired_offers()
     session.expire_all()
     assert session.get(Enrolment, w1.id).promotion_deadline == NOW + timedelta(hours=6)

@@ -12,6 +12,7 @@ from app.domain.enums import Role
 
 BACKEND = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
+PAID_UNTIL = datetime(2099, 1, 1, tzinfo=timezone.utc)  # test instructors are always subscribed
 
 
 def alembic_config(url: str) -> Config:
@@ -51,6 +52,7 @@ def make_user(session: Session, role: Role = Role.student, email: str | None = N
         name="Test User",
         password_hash="x",
         role=role.value,
+        subscription_active_until=PAID_UNTIL if role == Role.instructor else None,
     )
     session.add(user)
     session.flush()

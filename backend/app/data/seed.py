@@ -1,5 +1,7 @@
 """Dev seed data. Public signup only creates students, so privileged users come from here."""
 
+from datetime import datetime, timedelta, timezone
+
 from sqlalchemy.orm import Session
 
 from app.core.security import hash_password
@@ -21,6 +23,7 @@ def seed_users(session: Session, password: str) -> list[str]:
     users = UserRepository(session)
     password_hash = hash_password(password)
     created = []
+    paid_until = datetime.now(timezone.utc) + timedelta(days=365)
     for email, name, role in SEED_USERS:
         if users.get_by_email(email):
             continue
@@ -31,6 +34,8 @@ def seed_users(session: Session, password: str) -> list[str]:
                 name=name,
                 password_hash=password_hash,
                 role=role.value,
+                # The seeded instructor starts with a year-long subscription.
+                subscription_active_until=paid_until if role == Role.instructor else None,
             )
         )
         created.append(email)

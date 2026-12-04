@@ -78,6 +78,11 @@ def prepare_database() -> dict[str, str | None]:
                 name=role.value.title(),
                 password_hash="x",
                 role=role.value,
+                subscription_active_until=(
+                    datetime.now(timezone.utc) + timedelta(days=30)
+                    if role == Role.instructor
+                    else None
+                ),
             )
             s.add(user)
             users[role] = user

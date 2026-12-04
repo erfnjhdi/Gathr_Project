@@ -38,6 +38,10 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(20), nullable=False)
+    # Added in migration 0003. Instructors only: they may create and edit workshops until then.
+    subscription_active_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = _now()
 
     __table_args__ = (
@@ -60,10 +64,15 @@ class Workshop(Base):
     waitlist_capacity: Mapped[int] = mapped_column(Integer, nullable=False, server_default="10")
     # Counter handed out under the workshop row lock; position is derived from it.
     waitlist_seq_counter: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    # Added in migration 0003. Hours a promoted student has to confirm. Set at creation, then fixed.
+    offer_window_hours: Mapped[int] = mapped_column(Integer, nullable=False, server_default="12")
     created_at: Mapped[datetime] = _now()
 
     __table_args__ = (
         CheckConstraint("seats_total > 0", name="ck_workshops_seats_positive"),
+        CheckConstraint(
+            "offer_window_hours BETWEEN 1 AND 24", name="ck_workshops_offer_window_range"
+        ),
         CheckConstraint(
             "waitlist_capacity BETWEEN 0 AND 20", name="ck_workshops_waitlist_capacity_range"
         ),

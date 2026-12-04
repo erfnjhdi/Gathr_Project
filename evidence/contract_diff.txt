@@ -1,11 +1,19 @@
 Compared openapi_v1.json (v1) with openapi.json
-8 addition(s):
+16 addition(s):
+  + /admin/instructors/{instructor_id}/subscription: new path
+  + /subscription: new path
   + DELETE /enrolments/{enrolment_id} 200.promotion_deadline: new property
+  + DELETE /workshops/{workshop_id} 200.offer_window_hours: new property
   + GET /enrolments 200.items[].promotion_deadline: new property
   + GET /enrolments/{enrolment_id} 200.promotion_deadline: new property
+  + GET /workshops 200.items[].offer_window_hours: new property
+  + GET /workshops/{workshop_id} 200.offer_window_hours: new property
   + GET /workshops: new parameter instructor_id
+  + PATCH /workshops/{workshop_id} 200.offer_window_hours: new property
   + POST /enrolments/{enrolment_id}/confirmation 200.promotion_deadline: new property
   + POST /enrolments/{enrolment_id}/confirmation 201.promotion_deadline: new property
+  + POST /workshops 201.offer_window_hours: new property
+  + POST /workshops request.offer_window_hours: new property
   + POST /workshops/{workshop_id}/enrolments 200.promotion_deadline: new property
   + POST /workshops/{workshop_id}/enrolments 201.promotion_deadline: new property
 0 breaking change(s):

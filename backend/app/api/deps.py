@@ -6,7 +6,7 @@ from fastapi import Depends, Header, HTTPException, Path, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from app.api.schemas import ENROLMENT_ID_PATTERN, WORKSHOP_ID_PATTERN
+from app.api.schemas import ENROLMENT_ID_PATTERN, USER_ID_PATTERN, WORKSHOP_ID_PATTERN
 from app.core.config import Settings, get_settings
 from app.core.ratelimit import RateLimiter
 from app.core.security import decode_access_token
@@ -82,10 +82,7 @@ def get_enrolment_service(session: SessionDep, settings: SettingsDep) -> Enrolme
     return EnrolmentService(
         session,
         lock_workshop=not settings.unsafe_disable_workshop_lock,
-        policy=OfferPolicy(
-            window=timedelta(hours=settings.offer_window_hours),
-            floor=timedelta(minutes=settings.offer_floor_minutes),
-        ),
+        policy=OfferPolicy(floor=timedelta(minutes=settings.offer_floor_minutes)),
     )
 
 
@@ -106,6 +103,7 @@ IdempotencyKey = Annotated[
 
 WorkshopId = Annotated[str, Path(pattern=WORKSHOP_ID_PATTERN, examples=["wsp_7f3a"])]
 EnrolmentId = Annotated[str, Path(pattern=ENROLMENT_ID_PATTERN, examples=["enr_4b91"])]
+UserId = Annotated[str, Path(pattern=USER_ID_PATTERN, examples=["usr_91ac"])]
 
 
 def not_implemented() -> None:

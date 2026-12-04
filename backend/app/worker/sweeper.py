@@ -21,10 +21,7 @@ def run_once() -> SweepResult:
     with get_session_factory()() as session:
         service = PromotionService(
             session,
-            policy=OfferPolicy(
-                window=timedelta(hours=settings.offer_window_hours),
-                floor=timedelta(minutes=settings.offer_floor_minutes),
-            ),
+            policy=OfferPolicy(floor=timedelta(minutes=settings.offer_floor_minutes)),
             idempotency_ttl=timedelta(hours=settings.idempotency_ttl_hours),
         )
         return service.sweep_expired_offers()

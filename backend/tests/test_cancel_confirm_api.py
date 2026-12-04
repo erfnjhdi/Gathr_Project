@@ -66,7 +66,8 @@ def test_the_offer_has_a_deadline_and_two_emails_are_queued(client, session, ful
     session.expire_all()
     offer = session.get(Enrolment, p["second"][1])
     assert offer.promoted_at is not None
-    assert timedelta(hours=23) < offer.promotion_deadline - before <= timedelta(hours=24, minutes=1)
+    left = offer.promotion_deadline - before  # the workshop's default window, 12 hours
+    assert timedelta(hours=11) < left <= timedelta(hours=12, minutes=1)
     kinds = outbox_kinds(session)
     assert kinds.count("promotion_offer") == 1
     assert kinds.count("cancellation_receipt") == 1

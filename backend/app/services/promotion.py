@@ -32,9 +32,8 @@ def utcnow() -> datetime:
 
 @dataclass(frozen=True)
 class OfferPolicy:
-    """How long a promoted student has to confirm, and the shortest useful offer."""
+    """The shortest useful offer. The confirmation window itself is per workshop."""
 
-    window: timedelta = timedelta(hours=24)
     floor: timedelta = timedelta(minutes=120)
 
 
@@ -64,7 +63,10 @@ class Promoter:
             if head is None:
                 break
             deadline = rules.offer_deadline(
-                now, workshop.starts_at, self.policy.window, self.policy.floor
+                now,
+                workshop.starts_at,
+                timedelta(hours=workshop.offer_window_hours),  # chosen at creation
+                self.policy.floor,
             )
             if deadline is None:
                 self._tell_instructor(workshop, request_id)

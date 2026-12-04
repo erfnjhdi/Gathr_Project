@@ -31,10 +31,7 @@ def build_dispatcher(settings: Settings) -> OutboxDispatcher:
             backoff_base=timedelta(seconds=settings.mail_backoff_base_seconds),
             claim_timeout=timedelta(seconds=settings.mail_claim_timeout_seconds),
         ),
-        offer_policy=OfferPolicy(
-            window=timedelta(hours=settings.offer_window_hours),
-            floor=timedelta(minutes=settings.offer_floor_minutes),
-        ),
+        offer_policy=OfferPolicy(floor=timedelta(minutes=settings.offer_floor_minutes)),
         batch_size=settings.outbox_batch_size,
     )
 

@@ -1,10 +1,16 @@
 """Pure business rules. No I/O, no framework imports. Callers hold the workshop lock."""
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 
 from app.domain.enums import WorkshopStatus
-from app.domain.errors import ValidationFailed, WaitlistFull, WorkshopClosed, WorkshopFull
+from app.domain.errors import (
+    Forbidden,
+    ValidationFailed,
+    WaitlistFull,
+    WorkshopClosed,
+    WorkshopFull,
+)
 
 
 class EnrolDecision(str, Enum):
@@ -35,6 +41,49 @@ def ensure_future_start(starts_at: datetime, now: datetime) -> None:
         raise ValidationFailed("starts_at must be in the future.")
     if starts_at - now > MAX_START_HORIZON:
         raise ValidationFailed("starts_at is more than 3 years away.")
+
+
+MIN_OFFER_WINDOW_HOURS = 1
+MAX_OFFER_WINDOW_HOURS = 24
+
+
+def ensure_offer_window(hours: int) -> None:
+    if not MIN_OFFER_WINDOW_HOURS <= hours <= MAX_OFFER_WINDOW_HOURS:
+        raise ValidationFailed(
+            f"offer_window_hours must be between {MIN_OFFER_WINDOW_HOURS} and "
+            f"{MAX_OFFER_WINDOW_HOURS}."
+        )
+
+
+def subscription_is_active(active_until: datetime | None, now: datetime) -> bool:
+    return active_until is not None and active_until > now
+
+
+def ensure_subscription_active(active_until: datetime | None, now: datetime) -> None:
+    """Creating and editing workshops needs a current subscription."""
+    if not subscription_is_active(active_until, now):
+        raise Forbidden("Your subscription is not active. Ask an admin to renew it.")
+
+
+SUBSCRIPTION_EARLIEST = datetime(2000, 1, 1, tzinfo=timezone.utc)
+SUBSCRIPTION_LATEST = datetime(2100, 1, 1, tzinfo=timezone.utc)
+
+
+def clamp_subscription_end(active_until: datetime) -> datetime:
+    """The end date an admin sets, as UTC. A timezone is required.
+
+    Capped to the years 2000 to 2100, so an extreme value is stored as the nearest limit
+    instead of overflowing. A past time is fine: it ends the subscription.
+    """
+    if active_until.tzinfo is None or active_until.utcoffset() is None:
+        raise ValidationFailed(
+            "active_until must include a timezone, for example 2027-01-01T00:00:00Z."
+        )
+    if active_until < SUBSCRIPTION_EARLIEST:  # compared without converting, so no overflow
+        return SUBSCRIPTION_EARLIEST
+    if active_until > SUBSCRIPTION_LATEST:
+        return SUBSCRIPTION_LATEST
+    return active_until.astimezone(timezone.utc)
 
 
 def ensure_open(status: WorkshopStatus, starts_at: datetime, now: datetime) -> None:

@@ -1,4 +1,4 @@
-"""A18: the v1.1 contract only adds to v1, and v1 clients and stored data keep working."""
+"""A18: the current contract only adds to v1, and v1 clients and stored data keep working."""
 
 import copy
 import importlib.util
@@ -45,9 +45,21 @@ def test_current_contract_only_adds_to_v1():
     assert any("promotion_deadline" in line for line in result["added"])
 
 
-def test_the_additions_are_exactly_the_two_planned_ones():
+PLANNED = ("promotion_deadline", "instructor_id", "offer_window_hours", "subscription")
+
+
+def test_the_additions_are_exactly_the_planned_ones():
     added = checker.diff(V1, CURRENT)["added"]
-    assert all("promotion_deadline" in a or "instructor_id" in a for a in added), added
+    assert all(any(name in a for name in PLANNED) for a in added), added
+
+
+def test_the_new_request_fields_are_optional():
+    create = CURRENT["components"]["schemas"]["WorkshopCreate"]
+    assert "offer_window_hours" in create["properties"]
+    assert "offer_window_hours" not in create["required"]  # a v1 client omits it
+    assert (
+        "offer_window_hours" not in CURRENT["components"]["schemas"]["WorkshopUpdate"]["properties"]
+    )
 
 
 def mutated(change) -> dict:

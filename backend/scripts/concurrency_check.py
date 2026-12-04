@@ -63,6 +63,7 @@ def prepare_database() -> tuple[str, list[str]]:
             name="Instructor",
             password_hash="x",
             role=Role.instructor.value,
+            subscription_active_until=datetime.now(timezone.utc) + timedelta(days=30),
         )
         s.add(instructor)
         s.flush()

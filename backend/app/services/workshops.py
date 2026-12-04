@@ -61,9 +61,15 @@ def make_view(workshop: Workshop, counts: SeatCounts) -> WorkshopView:
 
 
 class WorkshopService:
-    def __init__(self, session: Session, clock: Callable[[], datetime] = utcnow) -> None:
+    def __init__(
+        self,
+        session: Session,
+        clock: Callable[[], datetime] = utcnow,
+        default_offer_window_hours: int = 12,
+    ) -> None:
         self.session = session
         self.clock = clock
+        self.default_offer_window_hours = default_offer_window_hours
         self.users = UserRepository(session)
         self.workshops = WorkshopRepository(session)
         self.enrolments = EnrolmentRepository(session)
@@ -76,9 +82,15 @@ class WorkshopService:
         starts_at: datetime,
         seats_total: int,
         waitlist_capacity: int,
+        offer_window_hours: int | None = None,
     ) -> WorkshopView:
+        """Needs an active subscription. The offer window is chosen here and never changes."""
         authz.require_role(actor, Role.instructor)
-        load_current_user(self.users, actor)  # role and account must still be valid
+        user = load_current_user(self.users, actor)  # role and account must still be valid
+        rules.ensure_subscription_active(user.subscription_active_until, self.clock())
+        if offer_window_hours is None:
+            offer_window_hours = self.default_offer_window_hours
+        rules.ensure_offer_window(offer_window_hours)
         rules.ensure_future_start(starts_at, self.clock())
         title = title.strip()
         if not title:
@@ -92,6 +104,7 @@ class WorkshopService:
                 starts_at=starts_at,
                 seats_total=seats_total,
                 waitlist_capacity=waitlist_capacity,
+                offer_window_hours=offer_window_hours,
             )
         )
         self.session.refresh(workshop)  # before commit: no connection held after the commit
@@ -105,8 +118,9 @@ class WorkshopService:
         title: str | None,
         waitlist_capacity: int | None,
     ) -> WorkshopView:
-        """Owning instructor only. Lowering the waitlist capacity never evicts anyone."""
-        workshop = self._lock_owned(actor, workshop_id)
+        """Owning instructor with an active subscription. Lowering the waitlist capacity never
+        evicts anyone. The offer window cannot be edited."""
+        workshop = self._lock_owned(actor, workshop_id, require_subscription=True)
         if workshop.status != WorkshopStatus.published.value:
             raise WorkshopClosed("A cancelled workshop cannot be edited.")
         if title is not None:
@@ -175,14 +189,21 @@ class WorkshopService:
         self.session.rollback()  # read only: release the connection
         return RosterView(workshop_id, entries)
 
-    def _lock_owned(self, actor: Actor, workshop_id: str) -> Workshop:
-        """Role check, identity re-check, then the workshop row lock and the ownership check."""
+    def _lock_owned(
+        self, actor: Actor, workshop_id: str, *, require_subscription: bool = False
+    ) -> Workshop:
+        """Role check, identity re-check, then the workshop row lock and the ownership check.
+
+        Cancelling stays possible without a subscription, so a lapse never strands students.
+        """
         authz.require_role(actor, Role.instructor)
-        load_current_user(self.users, actor)
+        user = load_current_user(self.users, actor)
         workshop = self.workshops.get_for_update(workshop_id)
         if workshop is None:
             raise NotFound("Workshop not found.")
         authz.assert_can_manage_workshop(actor, workshop.instructor_id)  # foreign id: 404
+        if require_subscription:
+            rules.ensure_subscription_active(user.subscription_active_until, self.clock())
         return workshop
 
     def get(self, workshop_id: str) -> WorkshopView:

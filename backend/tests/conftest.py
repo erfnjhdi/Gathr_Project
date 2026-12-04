@@ -68,6 +68,7 @@ def settings() -> Settings:
         database_url="postgresql+psycopg://unused",
         jwt_secret="t" * 64,
         access_token_ttl_seconds=900,
+        offer_window_hours=12,  # pinned, so a value in the shell environment cannot leak in
     )
 
 

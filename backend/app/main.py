@@ -11,7 +11,7 @@ from app.api import health
 from app.api.error_handlers import install_error_handlers
 from app.api.middleware import BodyLimitMiddleware, RequestIdMiddleware
 from app.api.openapi import TAGS, install_openapi
-from app.api.routers import admin, auth, enrolments, workshops
+from app.api.routers import admin, auth, billing, enrolments, workshops
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 
@@ -38,7 +38,7 @@ def create_api() -> FastAPI:
         debug=False,
     )
     api.state.limiters = {}  # rate limit counters, see api/deps.py
-    for module in (auth, workshops, enrolments, admin):
+    for module in (auth, workshops, enrolments, billing, admin):
         api.include_router(module.router)
     install_error_handlers(api)
     api.add_middleware(BodyLimitMiddleware)  # inside the request id layer, so 413s carry the id

@@ -7,6 +7,7 @@ from app.api.deps import (
     EnrolmentSvc,
     IdempotencyKey,
     SessionDep,
+    SettingsDep,
     WorkshopId,
     limit_enrol,
 )
@@ -65,11 +66,20 @@ def list_workshops(
     response_model=WorkshopOut,
     status_code=201,
     summary="Create a workshop (instructor only)",
+    description="Needs an active subscription (403 otherwise). offer_window_hours sets how long "
+    "a promoted student has to confirm a seat. It is chosen here and cannot be edited later.",
     responses={**R400, **R401, **R403, **R413, **R422, **R429, **R500},
 )
-def create_workshop(body: WorkshopCreate, actor: CurrentActor, session: SessionDep) -> WorkshopOut:
-    view = WorkshopService(session).create(
-        actor, body.title, body.starts_at, body.seats_total, body.waitlist_capacity
+def create_workshop(
+    body: WorkshopCreate, actor: CurrentActor, session: SessionDep, settings: SettingsDep
+) -> WorkshopOut:
+    view = WorkshopService(session, default_offer_window_hours=settings.offer_window_hours).create(
+        actor,
+        body.title,
+        body.starts_at,
+        body.seats_total,
+        body.waitlist_capacity,
+        body.offer_window_hours,
     )
     return to_workshop_out(view)
 
@@ -89,7 +99,9 @@ def get_workshop(workshop_id: WorkshopId, session: SessionDep) -> WorkshopOut:
     response_model=WorkshopOut,
     summary="Update a workshop (owning instructor only)",
     description="Title and waitlist capacity only. Lowering the capacity below the current "
-    "waitlist never removes anyone; it only blocks new joins. 409 workshop_closed if cancelled.",
+    "waitlist never removes anyone; it only blocks new joins. The offer window is fixed at "
+    "creation, so sending offer_window_hours is a 422. Needs an active subscription (403 "
+    "otherwise). 409 workshop_closed if cancelled.",
     responses={
         409: problem_response("workshop_closed."),
         **R400,
